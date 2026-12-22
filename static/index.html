@@ -625,9 +625,9 @@
       background: #ecebe6;
     }
     .seg.on-low { background: var(--calm); }
+    .seg.on-neutral { background: var(--muted-2); }
     .seg.on-elevated { background: var(--watch); }
     .seg.on-high { background: var(--alert); }
-
     .tile-explain {
       font-size: 12px;
       color: var(--muted);
@@ -992,15 +992,23 @@
       </div>
       <div class="bento-6" id="dimGrid"></div>
 
-      <!-- Known ClinGen Regions (only when hit) -->
-      <section class="card table-card" id="regionsCard" style="display:none;">
+      <!-- Known ClinGen Syndrome Regions (HI/TS in 1/2/3 only) -->
+      <section class="card table-card" id="regionsCard" style="display:none; border-color: rgba(220, 38, 38, 0.28);">
         <div class="table-card-head">
           <h2>命中 ClinGen 已知微缺失 / 微重复综合征区域</h2>
-          <span class="sub">高优先级临床核查信号</span>
+          <span class="sub" style="color:var(--alert-dark);">高优先级临床核查信号（仅计 HI/TS = 1–3 分区）</span>
         </div>
         <div class="table-wrap" id="regionsTable"></div>
       </section>
 
+      <!-- Known ClinGen Benign Population Regions (HI/TS = 40) -->
+      <section class="card table-card" id="benignRegionsCard" style="display:none; border-color: rgba(5, 150, 105, 0.24);">
+        <div class="table-card-head">
+          <h2>命中 ClinGen 已确认良性人群多态区（HI / TS = 40）</h2>
+          <span class="sub" style="color:var(--calm-dark);">正常人群良性对照线索（对应 ACMG 2F / 4O，不计入综合征告警）</span>
+        </div>
+        <div class="table-wrap" id="benignRegionsTable"></div>
+      </section>
       <!-- Gene Table -->
       <section class="card table-card">
         <div class="table-card-head">
@@ -1362,8 +1370,10 @@
         ? (d.input.length_kb / 1000).toFixed(2) + " Mb"
         : d.input.length_kb + " kb";
       document.getElementById("kpiPc").textContent = d.summary.protein_coding_count + " 个";
-      document.getElementById("kpiReg").textContent = d.regions.length > 0 ? `命中 ${d.regions.length} 处` : "未命中";
-
+      const benignRegs = d.benign_regions || [];
+      document.getElementById("kpiReg").textContent = d.regions.length > 0
+        ? `命中 ${d.regions.length} 处`
+        : (benignRegs.length > 0 ? `未命中（良性区 ${benignRegs.length}）` : "未命中");
       // 3. Polar 6D Radar
       const axes = d.radar_axes || [];
       document.getElementById("radarWrap").innerHTML = renderRadarSvg(axes, tier, d.input.type);
@@ -1373,7 +1383,7 @@
       document.getElementById("dimGrid").innerHTML = axes.map(ax => {
         const cls = stateToLevelClass(ax.state);
         const lv = Math.max(0, Math.min(5, Math.round(ax.level || 0)));
-        const segClass = lv >= 5 ? "on-high" : (lv >= 3 ? "on-elevated" : "on-low");
+        const segClass = cls === "neutral" ? "on-neutral" : (lv >= 5 ? "on-high" : (lv >= 3 ? "on-elevated" : "on-low"));
         const segs = Array.from({ length: 5 }, (_, idx) => `<span class="seg ${idx < lv ? segClass : ""}"></span>`).join("");
         return `
           <div class="metric-tile">
@@ -1389,7 +1399,7 @@
         `;
       }).join("");
 
-      // 5. Known ClinGen Regions (only if hit)
+      // 5. Known ClinGen Syndrome Regions (HI/TS in 1/2/3 only) & Benign Population Regions (HI/TS = 40)
       const regCard = document.getElementById("regionsCard");
       if (d.regions.length > 0) {
         regCard.style.display = "block";
@@ -1410,6 +1420,25 @@
         regCard.style.display = "none";
       }
 
+      const benignCard = document.getElementById("benignRegionsCard");
+      if (benignRegs.length > 0) {
+        benignCard.style.display = "block";
+        document.getElementById("benignRegionsTable").innerHTML = `
+          <table>
+            <thead><tr><th>良性人群多态区</th><th>覆盖比例</th><th>HI (缺失)</th><th>TS (重复)</th></tr></thead>
+            <tbody>${benignRegs.map(r => `
+              <tr>
+                <td><a href="${esc(r.url)}" target="_blank" rel="noopener"><strong>${esc(r.region_name)}</strong></a></td>
+                <td>${r.complete_inclusion ? '<span class="status-pill pill-low">完整包含</span>' : `<span class="tnum">${r.pct_of_region}%</span>`}</td>
+                <td><span class="tag">${esc(r.hi_label)}</span></td>
+                <td><span class="tag">${esc(r.ts_label)}</span></td>
+              </tr>`).join("")}
+            </tbody>
+          </table>
+        `;
+      } else {
+        benignCard.style.display = "none";
+      }
       // 6. Gene Table
       document.getElementById("geneCountHint").textContent = `共 ${d.genes.length} 个蛋白编码基因`;
       if (d.genes.length === 0) {
@@ -1447,8 +1476,14 @@
                 : "";
               const disHtml = (disRows || orphaHtml) ? (disRows + orphaHtml) : `<span style="color:var(--muted);">GenCC / Orphanet 暂未见关联疾病</span>`;
 
+              const covBadge = g.coverage_type === "whole_gene"
+                ? `<span class="tag" title="CNV 完整包含该基因全部坐标">完整包含 (${g.overlap_pct}%)</span>`
+                : `<span class="status-pill pill-elevated" title="${esc(g.coverage_label)}">${g.coverage_type === "intragenic" ? "基因内部" : "部分覆盖 · 断点在基因内"} (${g.overlap_pct}%)</span>`;
               return `<tr>
-                <td><a class="gene-link" href="${esc(g.links.clingen)}" target="_blank" rel="noopener">${esc(g.symbol)}</a></td>
+                <td>
+                  <div><a class="gene-link" href="${esc(g.links.clingen)}" target="_blank" rel="noopener">${esc(g.symbol)}</a></div>
+                  <div style="margin-top:4px;">${covBadge}</div>
+                </td>
                 <td>${moiHtml}</td>
                 <td>
                   <div><span class="tag ${g.hi_score === "3" ? "tag-hi3" : ""}">HI: ${esc(g.hi_label)}</span></div>
@@ -1479,6 +1514,8 @@
       const statusBadge = {
         met: '<span class="status-pill pill-low">已触发</span>',
         not_met: '<span class="status-pill pill-neutral">未触发</span>',
+        needs_review: '<span class="status-pill pill-elevated">需人工核实</span>',
+        conditional: '<span class="status-pill pill-elevated">暂计 / 待核实</span>',
         manual: '<span class="status-pill pill-elevated">需人工补齐</span>'
       };
       document.getElementById("acmgTable").innerHTML = `
@@ -1532,18 +1569,27 @@
       // 9. Drawer 3: ClinVar & Deep Links
       const cv = d.clinvar;
       if (cv.status === "ok") {
-        document.getElementById("sumClinvar").textContent = `区间命中 ${cv.total_region_hits} 条 · 10 个官方外链`;
+        const sampledTxt = cv.total_region_hits > cv.matched_cnv_count
+          ? `同向 CNV ${cv.total_region_hits} 条（抽样分析 ${cv.matched_cnv_count} 条）`
+          : `同向 CNV ${cv.matched_cnv_count} 条`;
+        document.getElementById("sumClinvar").textContent = `${sampledTxt} · ${d.deep_links.length} 个官方外链`;
         const c = cv.counts;
+        const exHtml = (cv.examples && cv.examples.length)
+          ? `<div style="margin-top:8px; font-size:12px; color:var(--muted);">代表条目：${cv.examples.slice(0, 4).map(e => `<a href="${esc(e.url)}" target="_blank" rel="noopener" style="margin-right:10px;">${esc(e.significance)} (#${esc(e.uid)}) ↗</a>`).join("")}</div>`
+          : "";
         document.getElementById("clinvarBox").innerHTML = `
-          <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px;">
+          <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
             <span class="status-pill pill-high">致病 P: ${c["Pathogenic"]}</span>
             <span class="status-pill pill-elevated">可能致病 LP: ${c["Likely pathogenic"]}</span>
             <span class="status-pill pill-neutral">意义未明 VUS: ${c["Uncertain significance"]}</span>
             <span class="status-pill pill-low">良性 / 可能良性: ${c["Benign"] + c["Likely benign"]}</span>
+            <span class="status-pill pill-neutral">冲突 / 其他: ${c["Other/Conflicting"] || 0}</span>
           </div>
+          <div style="font-size:11.5px; color:var(--muted); margin-bottom:8px;">${esc(cv.note || "")}</div>
+          ${exHtml}
         `;
       } else {
-        document.getElementById("sumClinvar").textContent = "外链直达";
+        document.getElementById("sumClinvar").textContent = `${d.deep_links.length} 个官方外链`;
         document.getElementById("clinvarBox").innerHTML = "";
       }
       document.getElementById("deepLinksGrid").innerHTML = d.deep_links.map(l => `

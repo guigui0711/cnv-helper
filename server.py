@@ -240,20 +240,26 @@ def fetch_ensembl_genes(build: str, chrom: str, start: int, end: int):
         return {"error": str(e)}, False
 
 def fetch_clinvar_summary(build: str, chrom: str, start: int, end: int, cnv_type: str):
-    """Query NCBI ClinVar E-utilities for overlapping CNVs (cached)."""
-    cache_key = f"clinvar_v1:{build}:{chrom}:{start}-{end}:{cnv_type}"
+    """Query NCBI ClinVar E-utilities for overlapping same-direction CNVs (cached)."""
+    cache_key = f"clinvar_v2:{build}:{chrom}:{start}-{end}:{cnv_type}"
     cached = cache_get(cache_key)
     if cached is not None:
         return cached
 
     pos_field = "chrpos37" if build == "GRCh37" else "chrpos38"
-    term = f"{chrom}[chr] AND {start}:{end}[{pos_field}]"
+    type_filter = (
+        '("copy number gain"[Type] OR "duplication"[Type])'
+        if cnv_type == "DUP"
+        else '("copy number loss"[Type] OR "deletion"[Type])'
+    )
+    term = f"{chrom}[chr] AND {start}:{end}[{pos_field}] AND {type_filter}"
     params = urllib.parse.urlencode({"db": "clinvar", "term": term, "retmode": "json", "retmax": "40"})
     esearch_url = f"https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?{params}"
 
     summary = {
         "status": "ok",
         "total_region_hits": 0,
+        "sampled_count": 0,
         "matched_cnv_count": 0,
         "counts": {
             "Pathogenic": 0,
@@ -264,19 +270,18 @@ def fetch_clinvar_summary(build: str, chrom: str, start: int, end: int, cnv_type
             "Other/Conflicting": 0,
         },
         "examples": [],
-        "note": "仅统计 ClinVar 中与该区间重叠且方向一致（同为缺失或同为重复）的条目（最多抽样前 40 条）；条数不代表独立患者人数，亦未做严格互惠重叠率过滤，请点击外链核查具体范围。",
+        "note": "仅统计 ClinVar 中与该区间重叠且方向一致（同为缺失或同为重复）的 CNV 条目（最多抽样前 40 条）；条数不代表独立患者人数，亦未做严格互惠重叠率过滤，请点击外链核查具体范围。",
     }
-
     try:
         req = urllib.request.Request(esearch_url, headers={"User-Agent": "cnv-vus-helper/0.1"})
         with urllib.request.urlopen(req, timeout=15) as resp:
             es_data = json.loads(resp.read().decode("utf-8"))
         id_list = es_data.get("esearchresult", {}).get("idlist", [])
         summary["total_region_hits"] = int(es_data.get("esearchresult", {}).get("count", 0))
+        summary["sampled_count"] = len(id_list[:40])
         if not id_list:
             cache_set(cache_key, summary)
             return summary
-
         sum_params = urllib.parse.urlencode({"db": "clinvar", "id": ",".join(id_list[:40]), "retmode": "json"})
         esum_url = f"https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?{sum_params}"
         req2 = urllib.request.Request(esum_url, headers={"User-Agent": "cnv-vus-helper/0.1"})
@@ -543,7 +548,7 @@ def build_deep_links(build: str, chrom: str, start: int, end: int, cnv_type: str
         {
             "name": "ClinGen 剂量敏感性官网",
             "url": f"https://search.clinicalgenome.org/kb/gene-dosage/region/{chrom}:{start}-{end}",
-            "desc": "查权威专家组对单倍体不足（HI）和三倍体敏感（TS）的正式评审",
+            "desc": "查权威专家组对单倍剂量不足（HI）和三倍剂量敏感（TS）的正式评审",
         },
         {
             "name": "DECIPHER（英国患者基因组库）",
@@ -619,7 +624,8 @@ def analyze_cnv(payload: dict):
 
     conn = get_db()
 
-    # 2. Check ClinGen Region Curation overlap
+    # 2. Check ClinGen Region Curation overlap (separate syndrome regions HI/TS in 1/2/3 from benign population regions 40)
+    dir_key = "hi_score" if cnv_type == "DEL" else "ts_score"
     reg_rows = conn.execute(
         """
         SELECT * FROM clingen_regions
@@ -628,7 +634,8 @@ def analyze_cnv(payload: dict):
         (build, chrom, end, start),
     ).fetchall()
 
-    matched_regions = []
+    syndrome_regions = []
+    benign_regions = []
     for r in reg_rows:
         r_start, r_end = r["start_pos"], r["end_pos"]
         ov_bp = max(0, min(end, r_end) - max(start, r_start) + 1)
@@ -637,22 +644,28 @@ def analyze_cnv(payload: dict):
         complete_inclusion = start <= r_start and end >= r_end
         hi_code, hi_label, hi_desc = classify_clingen_score(r["hi_score"])
         ts_code, ts_label, ts_desc = classify_clingen_score(r["ts_score"])
-        matched_regions.append(
-            {
-                "isca_id": r["isca_id"],
-                "region_name": r["region_name"],
-                "cytoband": r["cytoband"],
-                "location": f"chr{r['chrom']}:{r_start:,}-{r_end:,}",
-                "pct_of_region": pct_of_region,
-                "complete_inclusion": complete_inclusion,
-                "hi_score": hi_code,
-                "hi_label": hi_label,
-                "ts_score": ts_code,
-                "ts_label": ts_label,
-                "date_evaluated": r["date_evaluated"],
-                "url": f"https://search.clinicalgenome.org/kb/gene-dosage/region/{r['isca_id']}",
-            }
-        )
+        rel_reg_score = hi_code if cnv_type == "DEL" else ts_code
+        reg_item = {
+            "isca_id": r["isca_id"],
+            "region_name": r["region_name"],
+            "cytoband": r["cytoband"],
+            "location": f"chr{r['chrom']}:{r_start:,}-{r_end:,}",
+            "pct_of_region": pct_of_region,
+            "complete_inclusion": complete_inclusion,
+            "hi_score": hi_code,
+            "hi_label": hi_label,
+            "ts_score": ts_code,
+            "ts_label": ts_label,
+            "date_evaluated": r["date_evaluated"],
+            "url": f"https://search.clinicalgenome.org/kb/gene-dosage/region/{r['isca_id']}",
+        }
+        if rel_reg_score in ("1", "2", "3"):
+            reg_item["category"] = "syndrome"
+            syndrome_regions.append(reg_item)
+        elif rel_reg_score == "40":
+            reg_item["category"] = "benign_population"
+            benign_regions.append(reg_item)
+    matched_regions = syndrome_regions
 
     # 3. Annotate each unique gene with ClinGen Gene Dosage + GenCC Validity & MOI
     protein_coding_genes = []
@@ -838,9 +851,7 @@ def analyze_cnv(payload: dict):
         )
 
     # Section 2: Overlap with Established HI/TS Genes or Regions
-    dir_key = "hi_score" if cnv_type == "DEL" else "ts_score"
-    dir_name = "单倍体不足（HI=3）" if cnv_type == "DEL" else "三倍体敏感（TS=3）"
-
+    dir_name = "单倍剂量不足（HI=3）" if cnv_type == "DEL" else "三倍剂量敏感（TS=3）"
     complete_3_genes = [g["symbol"] for g in protein_coding_genes if g[dir_key] == "3" and g["coverage_type"] == "whole_gene"]
     complete_3_regions = [r["region_name"] for r in matched_regions if r[dir_key] == "3" and r["complete_inclusion"]]
     partial_3_genes = [g["symbol"] for g in protein_coding_genes if g[dir_key] == "3" and g["coverage_type"] != "whole_gene"]
@@ -885,11 +896,12 @@ def analyze_cnv(payload: dict):
     if cnv_type == "DUP":
         whole_hi3 = [g["symbol"] for g in protein_coding_genes if g["hi_score"] == "3" and g["coverage_type"] == "whole_gene"]
         intragenic_hi3_in_dup = [g["symbol"] for g in protein_coding_genes if g["hi_score"] == "3" and g["coverage_type"] != "whole_gene"]
+        partial_dup_genes = [g["symbol"] for g in protein_coding_genes if g["coverage_type"] != "whole_gene"]
         if whole_hi3:
             acmg_rules.append(
                 {
                     "code": "2H",
-                    "name": "完整包含单倍体敏感（HI=3）基因的重复",
+                    "name": "完整包含单倍剂量不足（HI=3）基因的重复",
                     "status": "met",
                     "points": 0.0,
                     "detail": f"基因 {', '.join(whole_hi3)} 属于缺失敏感（HI=3），但其完整重复本身不计致病分（0 分）。",
@@ -898,14 +910,35 @@ def analyze_cnv(payload: dict):
         if intragenic_hi3_in_dup:
             acmg_rules.append(
                 {
-                    "code": "2I",
+                    "code": "2I / 2E",
                     "name": "重复断点落在 HI=3 基因内部（可能破坏基因读码框）",
                     "status": "needs_review",
                     "points": None,
-                    "detail": f"基因 {', '.join(intragenic_hi3_in_dup)} 为 HI=3 且被重复部分覆盖，需医生结合串联方向/外显子读码框（PVS1）人工评估。",
+                    "detail": f"基因 {', '.join(intragenic_hi3_in_dup)} 为 HI=3 且被重复部分覆盖（断点在基因内），若为串联重复导致移码/功能丧失，ACMG 2I 可计 +0.45 至 +0.90 分，须由医生人工核实串联方向与外显子读码框（PVS1）。",
+                }
+            )
+        elif partial_dup_genes:
+            acmg_rules.append(
+                {
+                    "code": "2I / 2E",
+                    "name": "重复断点是否落在 HI=3 基因内部",
+                    "status": "not_met",
+                    "points": 0.0,
+                    "detail": f"存在部分覆盖基因（{', '.join(partial_dup_genes[:5])}，断点落在基因内），但均非 ClinGen HI=3 基因（未触发 2I 自动加分，如临床表型高度吻合仍建议核查断点影响）。",
                 }
             )
 
+    if benign_regions:
+        b_names = ", ".join(r["region_name"] for r in benign_regions[:3])
+        acmg_rules.append(
+            {
+                "code": "2F / 4O",
+                "name": "命中 ClinGen 已确认良性人群多态区（HI/TS=40）",
+                "status": "needs_review",
+                "points": None,
+                "detail": f"与 ClinGen 良性人群对照区重叠（{b_names}），可作为良性人群线索由医生核对起止范围与覆盖度（系统不自动扣分）。",
+            }
+        )
     # Section 3: Evaluation of Gene Number (Riggs et al. 2020)
     if cnv_type == "DEL":
         if pc_count >= 35:
@@ -1048,32 +1081,40 @@ def analyze_cnv(payload: dict):
         d3_value = "GenCC 中暂无明确 AD/AR/XL 记录"
         d3_summary = "区间内基因目前没有录入明确的孟德尔遗传方式，建议点下方 OMIM 外链二次核对。"
 
-    # Dim 4: Dosage Sensitivity (HI for DEL, TS for DUP)
+    # Dim 4: Dosage Sensitivity (HI for DEL, TS for DUP) — strict 3-state (sensitive / evaluated-insensitive / unreviewed)
     best_dosage_gene = protein_coding_genes[0] if protein_coding_genes else None
     has_ts3_or_hi3 = bool(complete_3_genes or complete_3_regions or partial_3_genes or partial_3_regions)
     has_score_2 = any(g[dir_key] == "2" for g in protein_coding_genes) or any(r[dir_key] == "2" for r in matched_regions)
     has_score_1 = any(g[dir_key] == "1" for g in protein_coding_genes) or any(r[dir_key] == "1" for r in matched_regions)
+    all_genes_evaluated_insensitive = (
+        (pc_count > 0 and all(g[dir_key] in ("0", "40") for g in protein_coding_genes))
+        or (pc_count == 0 and len(benign_regions) > 0)
+    )
 
     if has_ts3_or_hi3:
         d4_state = "high"
-        d4_badge = f"已证实剂量敏感（{'HI=3' if cnv_type == 'DEL' else 'TS=3'}）"
+        d4_badge = f"明确剂量敏感（{'HI=3' if cnv_type == 'DEL' else 'TS=3'}）"
         d4_value = f"是（命中 ClinGen {'HI=3' if cnv_type == 'DEL' else 'TS=3'} 基因或区域）"
         d4_summary = "该片段命中了 ClinGen 专家组已充分证实的剂量敏感基因或经典综合征区域，属于明确高风险信号，请务必尽快面诊产前诊断/遗传咨询专家。"
     elif has_score_2 or has_score_1 or intragenic_hi3_in_dup:
         d4_state = "attention"
         d4_badge = "存在新兴/少量证据或断点警示"
-        d4_value = "否（未达 HI/TS=3），但存在 1–2 分或基因内 HI=3 断点重叠"
+        d4_value = "未达 HI/TS=3，但存在 1–2 分或基因内 HI=3 断点重叠"
         d4_summary = "虽然没有命中 3 分明确敏感基因，但存在 1/2 分初步证据或重复断点落在 HI=3 基因内，建议请医生人工复核外显子与断点影响。"
+    elif all_genes_evaluated_insensitive:
+        d4_state = "low_signal"
+        d4_badge = "ClinGen 已评定不敏感（0/40 分）"
+        d4_value = f"已评不敏感（涉及基因均在 ClinGen 完成评审且为 0/40 分）"
+        d4_summary = f"涉及基因均已由 ClinGen 专家组评审，当前无{'缺失（HI）' if cnv_type == 'DEL' else '重复（TS）'}剂量敏感证据（0/40 分）。"
     else:
-        d4_state = "insufficient"
+        d4_state = "not_assessed"
         top_label = best_dosage_gene["relevant_dosage_label"] if best_dosage_gene else "无蛋白编码基因"
-        d4_badge = "未发现明确剂量敏感证据"
-        d4_value = f"否（未命中 {'HI=3' if cnv_type == 'DEL' else 'TS=3'}；区间内首要状态：{top_label}）"
+        d4_badge = "ClinGen 暂未评审 / 未收录"
+        d4_value = f"暂未评审（未命中 {'HI=3' if cnv_type == 'DEL' else 'TS=3'}；首要状态：{top_label}）"
         d4_summary = (
-            f"在 ClinGen 基因库和综合征区域库中，均未查到该{'缺失' if cnv_type == 'DEL' else '重复'}对应的明确剂量敏感（3 分）记录。"
-            "注意：「0 分 / 待评估 / 未收录」代表目前没有致病证据，不直接等同于“已证实绝对良性”。"
+            f"在 ClinGen 基因库和综合征区域库中，涉及基因尚未完成正式{'缺失（HI）' if cnv_type == 'DEL' else '重复（TS）'}剂量敏感评审。"
+            "注意：「暂未评审 / 未收录」不等于「已审定不敏感（TS/HI=0 或 40）」，仅代表目前暂无 ClinGen 官方评审结论。"
         )
-
     # Dim 5: ACMG/ClinGen Evidence Score
     d5_state = "high" if tier_level == "high" else ("attention" if tier_level == "elevated" else "insufficient")
     d5_badge = f"自动化规则小计：{auto_score:+.2f} 分（待人工补全）"
@@ -1131,7 +1172,7 @@ def analyze_cnv(payload: dict):
         {"id": 1, "title": "1. 基因与疾病关联", "state": d1_state, "badge": d1_badge, "value": d1_value, "summary": d1_summary},
         {"id": 2, "title": "2. 片段长度与基因数量", "state": d2_state, "badge": d2_badge, "value": d2_value, "summary": d2_summary},
         {"id": 3, "title": "3. 遗传方式（隐性 AR / 显性 AD）", "state": d3_state, "badge": d3_badge, "value": d3_value, "summary": d3_summary},
-        {"id": 4, "title": f"4. {'单倍体敏感（HI）' if cnv_type == 'DEL' else '三倍体敏感（TS）'}", "state": d4_state, "badge": d4_badge, "value": d4_value, "summary": d4_summary},
+        {"id": 4, "title": f"4. {'单倍剂量不足（HI）' if cnv_type == 'DEL' else '三倍剂量敏感（TS）'}", "state": d4_state, "badge": d4_badge, "value": d4_value, "summary": d4_summary},
         {"id": 5, "title": "5. ACMG/ClinGen 证据评分", "state": d5_state, "badge": d5_badge, "value": d5_value, "summary": d5_summary},
         {"id": 6, "title": "6. 正常人群频率（gnomAD-SV）", "state": d6_state, "badge": d6_badge, "value": d6_value, "summary": d6_summary},
     ]
@@ -1150,18 +1191,18 @@ def analyze_cnv(payload: dict):
     len_ratio = length_kb / max(1.0, ref_kb)
     len_disp = f"{length_mb:.2f} Mb" if length_kb >= 1000 else f"{length_kb:.1f} kb"
     if len_ratio >= 2.0:
-        ax2_lv, ax2_yn, ax2_tip = 5, "较长：是", f"超参考线({int(ref_kb)}kb)两倍以上"
+        ax2_lv, ax2_yn, ax2_tip = 5, "较长：是", f"超产前常见参考线({int(ref_kb)}kb)两倍以上（报告习惯，非生物学红线）"
     elif len_ratio >= 1.0:
-        ax2_lv, ax2_yn, ax2_tip = 4, "较长：是", f"超过参考线({int(ref_kb)}kb)"
+        ax2_lv, ax2_yn, ax2_tip = 4, "较长：是", f"超过产前常见参考线({int(ref_kb)}kb，实验室报告习惯，非生物学红线)"
     elif len_ratio >= 0.5:
-        ax2_lv, ax2_yn, ax2_tip = 2, "较长：否", f"低于参考线({int(ref_kb)}kb)"
+        ax2_lv, ax2_yn, ax2_tip = 2, "较长：否", f"低于产前常见参考线({int(ref_kb)}kb，实验室报告习惯，非生物学红线)"
     else:
-        ax2_lv, ax2_yn, ax2_tip = 1, "较长：否", f"远低于参考线({int(ref_kb)}kb)"
+        ax2_lv, ax2_yn, ax2_tip = 1, "较长：否", f"远低于产前常见参考线({int(ref_kb)}kb，实验室报告习惯，非生物学红线)"
 
     if sec3_pts >= 0.90:
-        ax3_lv, ax3_yn, ax3_tip = 5, f"ACMG {sec3_pts:+.2f}", "基因数达高频阈值(+0.90分)"
+        ax3_lv, ax3_yn, ax3_tip = 5, f"ACMG {sec3_pts:+.2f}", f"基因数达高风险计数阈值（≥{35 if cnv_type == 'DEL' else 50} 个，3C，+0.90 分）"
     elif sec3_pts >= 0.45:
-        ax3_lv, ax3_yn, ax3_tip = 4, f"ACMG {sec3_pts:+.2f}", "基因数达中等阈值(+0.45分)"
+        ax3_lv, ax3_yn, ax3_tip = 4, f"ACMG {sec3_pts:+.2f}", f"基因数达中等计数阈值（{'25–34' if cnv_type == 'DEL' else '35–49'} 个，3B，+0.45 分）"
     elif pc_count >= 10:
         ax3_lv, ax3_yn, ax3_tip = 2, "ACMG +0.00", "含一定数量基因，未达加分线"
     elif pc_count >= 1:
@@ -1174,20 +1215,23 @@ def analyze_cnv(payload: dict):
     elif is_chr_x or "XL" in strong_mois or "XLR" in strong_mois:
         ax4_lv, ax4_yn, ax4_val, ax4_tip = 3, "X 连锁", "XL", "需结合胎儿性别判读"
     elif "AR" in strong_mois or "AR" in all_mois:
-        ax4_lv, ax4_yn, ax4_val, ax4_tip = 1, "隐性：是", "AR（隐性）", "主要为隐性，单拷贝风险低"
+        ar_tip = "已知疾病多为隐性（需结合重复是否影响基因结构）" if cnv_type == "DUP" else "已知疾病多为隐性，单拷贝缺失携带风险较低"
+        ax4_lv, ax4_yn, ax4_val, ax4_tip = 1, "隐性：是", "AR（隐性）", ar_tip
     elif all_mois & dom_set:
         ax4_lv, ax4_yn, ax4_val, ax4_tip = 2, "低级 AD 记录", "仅低级记录", "仅见低级别记录，未达共识"
     else:
         ax4_lv, ax4_yn, ax4_val, ax4_tip = 1, "暂无记录", "未注明", "GenCC 暂无明确遗传方式"
 
-    dosage_short = "单倍体敏感 HI" if cnv_type == "DEL" else "三倍体敏感 TS"
+    dosage_short = "单倍剂量不足 HI" if cnv_type == "DEL" else "三倍剂量敏感 TS"
+    dir_tag = "HI" if cnv_type == "DEL" else "TS"
     if has_ts3_or_hi3:
-        ax5_lv, ax5_yn, ax5_val, ax5_tip = 5, "敏感：是", f"{'HI' if cnv_type == 'DEL' else 'TS'}=3 命中", "命中已知剂量敏感基因/区域"
+        ax5_lv, ax5_yn, ax5_val, ax5_tip = 5, "明确敏感", f"{dir_tag}=3 命中", "命中已知剂量敏感基因/区域"
     elif has_score_2 or has_score_1 or intragenic_hi3_in_dup:
-        ax5_lv, ax5_yn, ax5_val, ax5_tip = 3, "需人工核查", "新兴/断点内", "存在新兴证据或断点落入敏感基因"
+        ax5_lv, ax5_yn, ax5_val, ax5_tip = 3, "需人工核查", "新兴/断点内", "存在新兴证据或断点落入 HI=3 基因"
+    elif all_genes_evaluated_insensitive:
+        ax5_lv, ax5_yn, ax5_val, ax5_tip = 1, "已评不敏感", f"{dir_tag}=0/40", "ClinGen 已评审，无剂量敏感证据"
     else:
-        ax5_lv, ax5_yn, ax5_val, ax5_tip = 1, "敏感：否", f"{'HI' if cnv_type == 'DEL' else 'TS'} 未命中3分", "暂未查到剂量敏感致病记录"
-
+        ax5_lv, ax5_yn, ax5_val, ax5_tip = 1, "暂未评审", f"{dir_tag} 未收录/待评", "ClinGen 暂未评审（未收录 ≠ 已证实不敏感）"
     if gnomad_sv["status"] == "ok":
         if gnomad_sv["common_1pct_hit"]:
             ax6_lv, ax6_yn, ax6_val, ax6_tip = 1, "人群常见", f"AF {gnomad_sv['high_overlap_max_af']*100:.2f}%", "正常人常见(≥1%)，强支持良性"
@@ -1257,6 +1301,7 @@ def analyze_cnv(payload: dict):
             "protein_coding_count": pc_count,
             "non_coding_count": len(non_coding_genes),
             "matched_region_count": len(matched_regions),
+            "benign_region_count": len(benign_regions),
             "auto_score": auto_score,
             "prelim_tier": prelim_tier,
             "tier_level": tier_level,
@@ -1268,6 +1313,7 @@ def analyze_cnv(payload: dict):
         "genes": protein_coding_genes,
         "non_coding_genes": non_coding_genes,
         "regions": matched_regions,
+        "benign_regions": benign_regions,
         "clinvar": clinvar,
         "gnomad_sv": gnomad_sv,
         "deep_links": build_deep_links(build, chrom, start, end, cnv_type),
