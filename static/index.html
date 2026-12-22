@@ -1,0 +1,1586 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CNV查证助手</title>
+  <style>
+    :root {
+      /* Warm Editorial Porcelain × Clinical Precision */
+      --bg: #f6f5f0;
+      --bg-glow: radial-gradient(900px 420px at 50% -120px, rgba(13, 148, 136, 0.07), transparent 72%);
+      --surface: #ffffff;
+      --surface-soft: #faf9f6;
+      --surface-hover: #f4f3ee;
+      --ink: #18181b;
+      --ink-2: #3f3f46;
+      --muted: #71717a;
+      --muted-2: #a1a1aa;
+      --line: rgba(24, 24, 27, 0.08);
+      --line-strong: rgba(24, 24, 27, 0.14);
+
+      /* Refined Semantic Palette */
+      --calm: #0d9488;
+      --calm-dark: #0f766e;
+      --calm-soft: #f0fdfa;
+      --calm-line: rgba(13, 148, 136, 0.22);
+
+      --watch: #d97706;
+      --watch-dark: #b45309;
+      --watch-soft: #fffbeb;
+      --watch-line: rgba(217, 119, 6, 0.24);
+
+      --alert: #e11d48;
+      --alert-dark: #be123c;
+      --alert-soft: #fff1f2;
+      --alert-line: rgba(225, 29, 72, 0.24);
+
+      --neutral-soft: #f4f4f5;
+
+      /* Elevation */
+      --shadow-xs: 0 1px 2px rgba(24, 24, 27, 0.04);
+      --shadow-sm: 0 1px 2px rgba(24, 24, 27, 0.04), 0 8px 24px -12px rgba(24, 24, 27, 0.08);
+      --shadow-md: 0 2px 6px rgba(24, 24, 27, 0.04), 0 18px 40px -18px rgba(24, 24, 27, 0.12);
+      --radius-xl: 22px;
+      --radius-lg: 16px;
+      --radius-md: 12px;
+    }
+
+    * { box-sizing: border-box; }
+    html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background-color: var(--bg);
+      background-image: var(--bg-glow);
+      background-repeat: no-repeat;
+      color: var(--ink);
+      line-height: 1.55;
+      font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    }
+    a { color: var(--calm-dark); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .mono { font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-variant-numeric: tabular-nums; }
+    .tnum { font-variant-numeric: tabular-nums; }
+
+    /* Top Bar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      background: rgba(246, 245, 240, 0.78);
+      border-bottom: 1px solid var(--line);
+    }
+    .topbar-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      border-radius: 9px;
+      background: var(--ink);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 2px 8px rgba(24, 24, 27, 0.18);
+    }
+    .brand-title {
+      font-size: 15px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+    }
+    .brand-badge {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--calm-dark);
+      background: var(--calm-soft);
+      border: 1px solid var(--calm-line);
+      padding: 2px 9px;
+      border-radius: 999px;
+      letter-spacing: 0.01em;
+    }
+    .topbar-note {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    /* Main Container */
+    .wrap {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 28px 24px 72px;
+    }
+
+    /* Spotlight Search Section */
+    .spotlight-section {
+      max-width: 820px;
+      margin: 0 auto 28px;
+      text-align: center;
+    }
+    .spotlight-heading {
+      margin: 0 0 14px;
+      font-size: 24px;
+      font-weight: 650;
+      letter-spacing: -0.03em;
+      color: var(--ink);
+    }
+    .spotlight-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      border-radius: 18px;
+      padding: 6px 6px 6px 18px;
+      box-shadow: var(--shadow-md);
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .spotlight-bar:focus-within {
+      border-color: var(--ink);
+      box-shadow: 0 0 0 4px rgba(24, 24, 27, 0.06), var(--shadow-md);
+    }
+    .spotlight-icon {
+      color: var(--muted-2);
+      flex-shrink: 0;
+      display: inline-flex;
+    }
+    .spotlight-bar input {
+      flex: 1;
+      border: none;
+      outline: none;
+      background: transparent;
+      font-size: 14px;
+      color: var(--ink);
+      padding: 10px 6px;
+      min-width: 0;
+    }
+    .spotlight-bar input::placeholder { color: var(--muted-2); }
+    .btn-primary {
+      appearance: none;
+      border: none;
+      background: var(--ink);
+      color: #ffffff;
+      font-size: 13.5px;
+      font-weight: 600;
+      padding: 10px 20px;
+      border-radius: 13px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s, transform 0.1s;
+    }
+    .btn-primary:hover { background: #27272a; }
+    .btn-primary:active { transform: scale(0.98); }
+    .btn-primary:disabled { opacity: 0.55; cursor: wait; }
+
+    /* Quick Examples + Manual Toggle Row */
+    .spotlight-sub {
+      margin-top: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .sub-label {
+      font-size: 12px;
+      color: var(--muted);
+      margin-right: 4px;
+    }
+    .chip {
+      appearance: none;
+      background: rgba(255, 255, 255, 0.72);
+      border: 1px solid var(--line);
+      color: var(--ink-2);
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .chip:hover {
+      background: var(--surface);
+      border-color: var(--line-strong);
+      color: var(--ink);
+    }
+    .chip.active {
+      background: var(--ink);
+      color: #ffffff;
+      border-color: var(--ink);
+    }
+    .chip.danger-chip { color: var(--alert-dark); border-color: var(--alert-line); background: var(--alert-soft); }
+    .chip.danger-chip:hover { border-color: var(--alert); }
+    .chip.danger-chip.active { background: var(--alert-dark); color: #fff; border-color: var(--alert-dark); }
+    .chip-toggle {
+      background: transparent;
+      border: 1px dashed var(--line-strong);
+      color: var(--muted);
+    }
+
+    /* Collapsible Manual Coordinate Drawer */
+    .manual-panel {
+      display: none;
+      margin-top: 14px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-lg);
+      padding: 16px 18px;
+      box-shadow: var(--shadow-sm);
+      text-align: left;
+    }
+    .manual-panel.open { display: block; }
+    .manual-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 1.15fr 0.7fr 1.3fr 1.3fr auto;
+      gap: 10px;
+      align-items: end;
+    }
+    @media (max-width: 780px) {
+      .manual-grid { grid-template-columns: 1fr 1fr; }
+    }
+    .field label {
+      display: block;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+    .field select, .field input {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--line-strong);
+      background: var(--surface-soft);
+      font-size: 13px;
+      color: var(--ink);
+      outline: none;
+    }
+    .field select:focus, .field input:focus {
+      background: #fff;
+      border-color: var(--ink);
+    }
+    .btn-ghost {
+      appearance: none;
+      background: var(--surface-soft);
+      border: 1px solid var(--line-strong);
+      color: var(--ink);
+      border-radius: 10px;
+      padding: 8px 14px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-ghost:hover { background: var(--surface-hover); }
+
+    .error-box {
+      display: none;
+      margin-top: 12px;
+      background: var(--alert-soft);
+      border: 1px solid var(--alert-line);
+      color: var(--alert-dark);
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-size: 13px;
+      text-align: left;
+    }
+    .loading {
+      display: none;
+      text-align: center;
+      padding: 56px 16px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .spinner {
+      width: 24px;
+      height: 24px;
+      border: 2px solid var(--line-strong);
+      border-top-color: var(--ink);
+      border-radius: 50%;
+      margin: 0 auto 12px;
+      animation: spin 0.7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    #results { display: none; }
+
+    /* Signature Chromosome Ideogram Locus Strip */
+    .locus-strip {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-lg);
+      padding: 14px 20px;
+      margin-bottom: 16px;
+      box-shadow: var(--shadow-xs);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+    .locus-meta {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .locus-pill {
+      font-size: 12px;
+      font-weight: 650;
+      padding: 4px 11px;
+      border-radius: 999px;
+      letter-spacing: 0.01em;
+    }
+    .locus-pill.dup { background: #eff6ff; color: #1d4ed8; border: 1px solid rgba(29, 78, 216, 0.2); }
+    .locus-pill.del { background: var(--alert-soft); color: var(--alert-dark); border: 1px solid var(--alert-line); }
+    .locus-coord {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .locus-build {
+      font-size: 11.5px;
+      color: var(--muted);
+      background: var(--neutral-soft);
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-weight: 600;
+    }
+    .ideogram-wrap {
+      flex: 1;
+      min-width: 220px;
+      max-width: 420px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .ideogram-label {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    /* Editorial Asymmetric Hero Bento */
+    .hero-bento {
+      display: grid;
+      grid-template-columns: 0.86fr 1.34fr;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+    @media (max-width: 920px) {
+      .hero-bento { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-xl);
+      padding: 24px 26px;
+      box-shadow: var(--shadow-sm);
+    }
+    .eyebrow {
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    /* Left: Calm Editorial Score Card */
+    .score-card {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 20px;
+    }
+    .score-main {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-top: 8px;
+    }
+    .score-num {
+      font-size: 56px;
+      font-weight: 700;
+      line-height: 0.96;
+      letter-spacing: -0.045em;
+    }
+    .score-num.tier-uncertain { color: var(--calm-dark); }
+    .score-num.tier-elevated { color: var(--watch-dark); }
+    .score-num.tier-high { color: var(--alert-dark); }
+
+    .verdict-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 6px 13px;
+      border-radius: 999px;
+      margin-bottom: 4px;
+    }
+    .verdict-chip::before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+    .verdict-chip.tier-uncertain { background: var(--calm-soft); color: var(--calm-dark); border: 1px solid var(--calm-line); }
+    .verdict-chip.tier-elevated { background: var(--watch-soft); color: var(--watch-dark); border: 1px solid var(--watch-line); }
+    .verdict-chip.tier-high { background: var(--alert-soft); color: var(--alert-dark); border: 1px solid var(--alert-line); }
+
+    /* Minimalist 5-Zone Precision Gauge */
+    .gauge-block { margin-top: 4px; }
+    .gauge-track {
+      position: relative;
+      height: 8px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #99f6e4 0%, #ccfbf1 25%, #e4e4e7 50%, #fde68a 75%, #fda4af 100%);
+    }
+    .gauge-pin {
+      position: absolute;
+      top: 50%;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--surface);
+      border: 3.5px solid var(--ink);
+      transform: translate(-50%, -50%);
+      box-shadow: 0 2px 8px rgba(24, 24, 27, 0.25);
+      transition: left 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .gauge-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 8px;
+    }
+
+    /* Hairline 3-Stat Footer inside Score Card */
+    .stat-strip {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      padding-top: 18px;
+      border-top: 1px solid var(--line);
+    }
+    .stat-item .k { font-size: 11.5px; color: var(--muted); margin-bottom: 3px; }
+    .stat-item .v { font-size: 16px; font-weight: 650; color: var(--ink); letter-spacing: -0.02em; }
+
+    .score-footnote {
+      font-size: 11.5px;
+      color: var(--muted);
+      line-height: 1.5;
+      background: var(--surface-soft);
+      border-radius: 10px;
+      padding: 9px 12px;
+    }
+
+    /* Right: Polar Radar Card */
+    .radar-card {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .radar-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+    .radar-head h2 {
+      margin: 0;
+      font-size: 15.5px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+    }
+    .radar-hint {
+      font-size: 11.5px;
+      color: var(--muted);
+      background: var(--surface-soft);
+      border: 1px solid var(--line);
+      padding: 3px 10px;
+      border-radius: 999px;
+    }
+    #radarWrap {
+      width: 100%;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    /* 6 Biomarker Bento Tiles */
+    .section-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin: 26px 2px 12px;
+    }
+    .section-head h3 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+    }
+    .section-head span { font-size: 12px; color: var(--muted); }
+
+    .bento-6 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    @media (max-width: 860px) { .bento-6 { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 540px) { .bento-6 { grid-template-columns: 1fr; } }
+
+    .metric-tile {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-lg);
+      padding: 18px 20px;
+      box-shadow: var(--shadow-xs);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+    }
+    .metric-tile:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-sm);
+      border-color: var(--line-strong);
+    }
+    .tile-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .tile-name {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-2);
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .dot-high { background: var(--alert); }
+    .dot-elevated { background: var(--watch); }
+    .dot-low { background: var(--calm); }
+    .dot-neutral { background: var(--muted-2); }
+
+    .status-pill {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .pill-high { background: var(--alert-soft); color: var(--alert-dark); }
+    .pill-elevated { background: var(--watch-soft); color: var(--watch-dark); }
+    .pill-low { background: var(--calm-soft); color: var(--calm-dark); }
+    .pill-neutral { background: var(--neutral-soft); color: var(--muted); }
+
+    .tile-value {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      color: var(--ink);
+      line-height: 1.2;
+    }
+    /* 5-segment minimalist signal bar */
+    .seg-bar {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 4px;
+      height: 4px;
+    }
+    .seg {
+      border-radius: 999px;
+      background: #ecebe6;
+    }
+    .seg.on-low { background: var(--calm); }
+    .seg.on-elevated { background: var(--watch); }
+    .seg.on-high { background: var(--alert); }
+
+    .tile-explain {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+    .tile-tip {
+      font-size: 12px;
+      color: var(--ink-2);
+      line-height: 1.45;
+    }
+
+    /* Tables (Stripe / Linear Airy Style) */
+    .table-card {
+      padding: 22px 24px;
+      margin-bottom: 16px;
+    }
+    .table-card-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .table-card-head h2 {
+      margin: 0;
+      font-size: 15.5px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+    }
+    .table-card-head .sub { font-size: 12.5px; color: var(--muted); }
+
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th {
+      text-align: left;
+      padding: 10px 12px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--muted);
+      border-bottom: 1px solid var(--line-strong);
+      white-space: nowrap;
+    }
+    td {
+      padding: 14px 12px;
+      border-bottom: 1px solid var(--line);
+      vertical-align: top;
+      color: var(--ink-2);
+    }
+    tbody tr:last-child td { border-bottom: none; }
+    tbody tr:hover td { background: var(--surface-soft); }
+
+    .gene-link {
+      display: inline-block;
+      font-weight: 700;
+      color: var(--ink);
+      background: var(--surface-soft);
+      border: 1px solid var(--line-strong);
+      padding: 2px 9px;
+      border-radius: 7px;
+      font-size: 13px;
+    }
+    .gene-link:hover {
+      background: var(--ink);
+      color: #fff;
+      text-decoration: none;
+    }
+    .tag {
+      display: inline-block;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 6px;
+      margin: 2px 4px 2px 0;
+      background: var(--neutral-soft);
+      color: var(--ink-2);
+    }
+    .tag-ar { background: #eff6ff; color: #1d4ed8; }
+    .tag-ad { background: var(--watch-soft); color: var(--watch-dark); }
+    .tag-hi3 { background: var(--alert-soft); color: var(--alert-dark); }
+    .tag-weak { background: transparent; border: 1px dashed var(--line-strong); color: var(--muted); font-weight: 500; }
+
+    /* Clean Accordion Drawers */
+    .drawer-group {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-xs);
+      overflow: hidden;
+      margin-bottom: 24px;
+    }
+    details.drawer { border-bottom: 1px solid var(--line); }
+    details.drawer:last-child { border-bottom: none; }
+    details.drawer > summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 16px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink);
+      transition: background 0.15s;
+    }
+    details.drawer > summary:hover { background: var(--surface-soft); }
+    details.drawer > summary::-webkit-details-marker { display: none; }
+    .sum-left { display: inline-flex; align-items: center; gap: 10px; }
+    .chev {
+      display: inline-flex;
+      width: 18px;
+      height: 18px;
+      align-items: center;
+      justify-content: center;
+      border-radius: 6px;
+      background: var(--surface-soft);
+      color: var(--muted);
+      font-size: 11px;
+      transition: transform 0.16s ease, background 0.16s;
+    }
+    details.drawer[open] .chev { transform: rotate(90deg); background: var(--ink); color: #fff; }
+    .sum-right { font-size: 12.5px; font-weight: 500; color: var(--muted); }
+    .drawer-body { padding: 4px 24px 22px; }
+
+    /* External Links Grid */
+    .links-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .link-card {
+      display: block;
+      padding: 11px 13px;
+      border-radius: 11px;
+      border: 1px solid var(--line);
+      background: var(--surface-soft);
+      color: var(--ink);
+      transition: all 0.15s;
+    }
+    .link-card:hover {
+      background: var(--surface);
+      border-color: var(--ink);
+      text-decoration: none;
+      transform: translateY(-1px);
+    }
+    .link-card strong { display: block; font-size: 12.5px; font-weight: 650; }
+    .link-card span { font-size: 11px; color: var(--muted); }
+
+    /* Editorial Footer */
+    .footer-meta {
+      border-top: 1px solid var(--line);
+      padding-top: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .source-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .source-pill {
+      font-size: 11.5px;
+      color: var(--ink-2);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      padding: 3px 10px;
+      border-radius: 999px;
+      transition: border-color 0.15s;
+    }
+    .source-pill:hover { border-color: var(--ink); text-decoration: none; color: var(--ink); }
+    .topbar-note a {
+      color: var(--muted);
+      border-bottom: 1px dashed var(--line-strong);
+      padding-bottom: 1px;
+    }
+    .topbar-note a:hover { color: var(--ink); text-decoration: none; border-bottom-color: var(--ink); }
+    .disclaimer-box {
+      margin-top: 6px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+      padding: 16px 20px;
+      font-size: 11.5px;
+      line-height: 1.75;
+      color: var(--muted);
+    }
+    .disclaimer-box h4 {
+      margin: 0 0 8px;
+      font-size: 12.5px;
+      font-weight: 650;
+      color: var(--ink-2);
+    }
+    .disclaimer-box ol {
+      margin: 0;
+      padding-left: 18px;
+    }
+    .disclaimer-box li { margin-bottom: 4px; }
+    .disclaimer-box li:last-child { margin-bottom: 0; }
+  </style>
+</head>
+<body>
+  <!-- Sticky Minimal Top Navigation -->
+  <nav class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M7 3v18M17 3v18M7 7h10M7 12h10M7 17h10" />
+          </svg>
+        </span>
+        <span class="brand-title">CNV查证助手</span>
+        <span class="brand-badge">权威开源库</span>
+      </div>
+      <div class="topbar-note">个人学习项目 · 不具备报告解释能力 · <a href="#legalDisclaimer">免责声明</a></div>
+    </div>
+  </nav>
+
+  <main class="wrap">
+    <!-- Spotlight Command Search -->
+    <section class="spotlight-section">
+      <h1 class="spotlight-heading">粘贴报告片段，客观核对基因与证据</h1>
+      <div class="spotlight-bar">
+        <span class="spotlight-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+          </svg>
+        </span>
+        <input id="rawText" type="text" placeholder="粘贴 CMA / CNV-seq 原文，例如 arr[GRCh37] 5q15(94580000_95060000)x3 或 seq[GRCh37] del(9)..." />
+        <button class="btn-primary" id="analyzeBtn" onclick="runAnalyze(true)">开始查证</button>
+      </div>
+
+      <div class="spotlight-sub">
+        <span class="sub-label">快速体验</span>
+        <button class="chip" id="btn-chr5" onclick="loadExample('chr5')">5q15 480kb VUS</button>
+        <button class="chip" id="btn-themis" onclick="loadExample('themis')">6q22.33 THEMIS</button>
+        <button class="chip" id="btn-chr11" onclick="loadExample('chr11')">11p11.12 1.44Mb</button>
+        <button class="chip danger-chip" id="btn-digeorge" onclick="loadExample('digeorge')">22q11.21 阳性对照</button>
+        <button class="chip chip-toggle" id="manualToggleBtn" onclick="toggleManual()">手动微调坐标 ▾</button>
+      </div>
+
+      <div class="manual-panel" id="manualPanel">
+        <div class="manual-grid">
+          <div class="field">
+            <label>参考基因组</label>
+            <select id="build">
+              <option value="GRCh37">GRCh37 (hg19)</option>
+              <option value="GRCh38">GRCh38 (hg38)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>变异类型</label>
+            <select id="cnvType">
+              <option value="DUP">重复 (DUP / x3)</option>
+              <option value="DEL">缺失 (DEL / x1)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>染色体</label>
+            <input id="chrom" type="text" value="5" />
+          </div>
+          <div class="field">
+            <label>起始坐标 (bp)</label>
+            <input id="start" type="text" value="94580000" />
+          </div>
+          <div class="field">
+            <label>终止坐标 (bp)</label>
+            <input id="end" type="text" value="95060000" />
+          </div>
+          <div>
+            <button class="btn-ghost" onclick="runAnalyze(false)">应用坐标</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="error-box" id="errorBox"></div>
+    </section>
+
+    <div class="loading" id="loadingBox">
+      <div class="spinner"></div>
+      正在检索本地 ClinGen · GenCC · Orphanet · gnomAD-SV 与 Ensembl 基因坐标…
+    </div>
+
+    <div id="results">
+      <!-- Signature Biological Chromosome Locus Strip -->
+      <div class="locus-strip">
+        <div class="locus-meta">
+          <span class="locus-pill dup" id="locusTypePill">重复 · DUP</span>
+          <span class="locus-coord mono" id="locusCoordText">-</span>
+          <span class="locus-build mono" id="locusBuildTag">GRCh37</span>
+        </div>
+        <div class="ideogram-wrap">
+          <span class="ideogram-label mono" id="ideoChrLabel">chr8</span>
+          <div id="ideogramSvg" style="flex:1;"></div>
+        </div>
+      </div>
+
+      <!-- Editorial Asymmetric Hero Bento -->
+      <div class="hero-bento">
+        <!-- Left: Score & Verdict -->
+        <section class="card score-card">
+          <div>
+            <div class="eyebrow">ACMG / ClinGen 2020 自动化证据累计分</div>
+            <div class="score-main">
+              <div class="score-num tnum" id="ovScore">+0.00</div>
+              <div class="verdict-chip" id="verdictPill">-</div>
+            </div>
+          </div>
+
+          <div class="gauge-block">
+            <div class="gauge-track">
+              <div class="gauge-pin" id="gaugePin" style="left:50%;"></div>
+            </div>
+            <div class="gauge-labels tnum">
+              <span>-0.99 良性</span>
+              <span>0.00 VUS 中性</span>
+              <span>+0.99 致病</span>
+            </div>
+          </div>
+
+          <div class="stat-strip">
+            <div class="stat-item">
+              <div class="k">片段长度</div>
+              <div class="v tnum" id="kpiLen">-</div>
+            </div>
+            <div class="stat-item">
+              <div class="k">蛋白编码基因</div>
+              <div class="v tnum" id="kpiPc">-</div>
+            </div>
+            <div class="stat-item">
+              <div class="k">ClinGen 综合征区</div>
+              <div class="v tnum" id="kpiReg">-</div>
+            </div>
+          </div>
+
+          <div class="score-footnote">分值为国际标准的医学证据累计分（不是异常概率）；文献个案与父母验证项（Section 4/5）需结合临床补齐。</div>
+        </section>
+
+        <!-- Right: Polar 6D Radar -->
+        <section class="card radar-card">
+          <div class="radar-head">
+            <h2>6 维评估雷达图</h2>
+            <span class="radar-hint">内圈平静 · 外圈需重点核查</span>
+          </div>
+          <div id="radarWrap"></div>
+        </section>
+      </div>
+
+      <!-- 6 Biomarker Bento Tiles -->
+      <div class="section-head">
+        <h3>6 项核心指标拆解</h3>
+        <span>每项均对应真实数据库指标，无 AI 臆测</span>
+      </div>
+      <div class="bento-6" id="dimGrid"></div>
+
+      <!-- Known ClinGen Regions (only when hit) -->
+      <section class="card table-card" id="regionsCard" style="display:none;">
+        <div class="table-card-head">
+          <h2>命中 ClinGen 已知微缺失 / 微重复综合征区域</h2>
+          <span class="sub">高优先级临床核查信号</span>
+        </div>
+        <div class="table-wrap" id="regionsTable"></div>
+      </section>
+
+      <!-- Gene Table -->
+      <section class="card table-card">
+        <div class="table-card-head">
+          <h2>涉及蛋白编码基因一览</h2>
+          <span class="sub" id="geneCountHint">-</span>
+        </div>
+        <div class="table-wrap" id="genesTable"></div>
+        <details id="ncDetails" style="margin-top:14px; display:none;">
+          <summary id="nonCodingSummary" style="cursor:pointer; font-size:12.5px; color:var(--muted);"></summary>
+          <div id="nonCodingList" style="margin-top:8px;"></div>
+        </details>
+      </section>
+
+      <!-- Collapsible Evidence Drawers -->
+      <div class="drawer-group">
+        <details class="drawer">
+          <summary>
+            <span class="sum-left"><span class="chev">▸</span> ACMG / ClinGen 2020 逐条计分明细</span>
+            <span class="sum-right" id="sumAcmg">-</span>
+          </summary>
+          <div class="drawer-body">
+            <div class="table-wrap" id="acmgTable"></div>
+          </div>
+        </details>
+
+        <details class="drawer">
+          <summary>
+            <span class="sum-left"><span class="chev">▸</span> 正常人群对照（gnomAD-SV 同向重叠）</span>
+            <span class="sum-right" id="sumGnomad">-</span>
+          </summary>
+          <div class="drawer-body">
+            <div id="gnomadBox"></div>
+          </div>
+        </details>
+
+        <details class="drawer">
+          <summary>
+            <span class="sum-left"><span class="chev">▸</span> ClinVar 临床库与海外权威数据库直达</span>
+            <span class="sum-right" id="sumClinvar">-</span>
+          </summary>
+          <div class="drawer-body">
+            <div id="clinvarBox"></div>
+            <div class="links-grid" id="deepLinksGrid"></div>
+          </div>
+        </details>
+      </div>
+
+      <!-- Editorial Footer -->
+      <footer class="footer-meta" id="provenanceFooter"></footer>
+    </div>
+  </main>
+
+  <script>
+    const CHR_LENGTHS = {
+      "1": 249250621, "2": 243199373, "3": 198022430, "4": 191154276, "5": 180915260,
+      "6": 171115067, "7": 159138663, "8": 146364022, "9": 141213431, "10": 135534747,
+      "11": 135006516, "12": 133851895, "13": 115169878, "14": 107349540, "15": 102531392,
+      "16": 90354753, "17": 81195210, "18": 78077248, "19": 59128983, "20": 63025520,
+      "21": 48129895, "22": 51304566, "X": 155270560, "Y": 59373566
+    };
+    const CHR_CENTROMERE = {
+      "1": 0.50, "2": 0.38, "3": 0.46, "4": 0.26, "5": 0.27, "6": 0.35, "7": 0.37, "8": 0.31,
+      "9": 0.35, "10": 0.30, "11": 0.39, "12": 0.27, "13": 0.16, "14": 0.16, "15": 0.18,
+      "16": 0.40, "17": 0.29, "18": 0.22, "19": 0.45, "20": 0.43, "21": 0.26, "22": 0.29,
+      "X": 0.39, "Y": 0.21
+    };
+
+    const EXAMPLES = {
+      chr5: { build: "GRCh37", type: "DUP", chrom: "5", start: "94580000", end: "95060000", raw: "arr[GRCh37] 5q15(94580000_95060000)x3" },
+      themis: { build: "GRCh37", type: "DUP", chrom: "6", start: "127942050", end: "128110128", raw: "arr[GRCh37] 6q22.33(127942050_128110128)x3" },
+      chr11: { build: "GRCh37", type: "DUP", chrom: "11", start: "49534552", end: "50973578", raw: "arr[GRCh37] 11p11.12(49534552_50973578)x3" },
+      digeorge: { build: "GRCh37", type: "DEL", chrom: "22", start: "18912231", end: "21465672", raw: "arr[GRCh37] 22q11.21(18912231_21465672)x1" }
+    };
+
+    let rawDirty = false;
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+    }
+
+    function toggleManual() {
+      const p = document.getElementById("manualPanel");
+      const btn = document.getElementById("manualToggleBtn");
+      const open = p.classList.toggle("open");
+      btn.textContent = open ? "收起手动坐标 ▴" : "手动微调坐标 ▾";
+    }
+
+    function setActiveChip(key) {
+      document.querySelectorAll(".chip").forEach(b => b.classList.remove("active"));
+      const btn = document.getElementById("btn-" + key);
+      if (btn) btn.classList.add("active");
+    }
+
+    function loadExample(key) {
+      const ex = EXAMPLES[key];
+      if (!ex) return;
+      setActiveChip(key);
+      document.getElementById("build").value = ex.build;
+      document.getElementById("cnvType").value = ex.type;
+      document.getElementById("chrom").value = ex.chrom;
+      document.getElementById("start").value = ex.start;
+      document.getElementById("end").value = ex.end;
+      document.getElementById("rawText").value = ex.raw;
+      rawDirty = false;
+      runAnalyze(false);
+    }
+
+    document.addEventListener("DOMContentLoaded", () => {
+      const rawEl = document.getElementById("rawText");
+      rawEl.addEventListener("input", () => {
+        rawDirty = true;
+        document.querySelectorAll(".chip").forEach(b => b.classList.remove("active"));
+      });
+      rawEl.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          runAnalyze(true);
+        }
+      });
+      loadExample("chr5");
+    });
+
+    async function parseRawText() {
+      const text = document.getElementById("rawText").value.trim();
+      if (!text) return false;
+      const resp = await fetch("/api/parse", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text })
+      });
+      const data = await resp.json();
+      let matched = false;
+      if (data.build) document.getElementById("build").value = data.build;
+      if (data.type) document.getElementById("cnvType").value = data.type;
+      if (data.chrom && data.start && data.end) {
+        document.getElementById("chrom").value = data.chrom;
+        document.getElementById("start").value = data.start;
+        document.getElementById("end").value = data.end;
+        matched = true;
+      }
+      rawDirty = false;
+      if (!matched) {
+        const errBox = document.getElementById("errorBox");
+        errBox.textContent = "未能自动识别这段文字里的起止坐标，请点「手动微调坐标」核对染色体与起止坐标。";
+        errBox.style.display = "block";
+        document.getElementById("manualPanel").classList.add("open");
+        return false;
+      }
+      return true;
+    }
+
+    async function runAnalyze(checkRaw = true) {
+      const errBox = document.getElementById("errorBox");
+      errBox.style.display = "none";
+      if (checkRaw && rawDirty && document.getElementById("rawText").value.trim()) {
+        const ok = await parseRawText();
+        if (!ok) return;
+      }
+      document.getElementById("results").style.display = "none";
+      document.getElementById("loadingBox").style.display = "block";
+      document.getElementById("analyzeBtn").disabled = true;
+
+      try {
+        const resp = await fetch("/api/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            build: document.getElementById("build").value,
+            type: document.getElementById("cnvType").value,
+            chrom: document.getElementById("chrom").value,
+            start: document.getElementById("start").value,
+            end: document.getElementById("end").value,
+            del_threshold_kb: 500,
+            dup_threshold_kb: 1000
+          })
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+          errBox.textContent = data.error || "输入校验失败";
+          errBox.style.display = "block";
+          return;
+        }
+        renderResults(data);
+        document.getElementById("results").style.display = "block";
+      } catch (e) {
+        errBox.textContent = "请求失败：" + e.message;
+        errBox.style.display = "block";
+      } finally {
+        document.getElementById("loadingBox").style.display = "none";
+        document.getElementById("analyzeBtn").disabled = false;
+      }
+    }
+
+    function renderIdeogramSvg(chrom, start, end, tier) {
+      const total = CHR_LENGTHS[chrom] || 150000000;
+      const cen = (CHR_CENTROMERE[chrom] || 0.35) * 320;
+      const x1 = Math.max(2, Math.min(316, (start / total) * 320));
+      const x2 = Math.max(x1 + 5, Math.min(318, (end / total) * 320));
+      const pinColor = tier === "high" ? "#e11d48" : (tier === "elevated" ? "#d97706" : "#0d9488");
+
+      return `
+        <svg viewBox="0 0 320 22" width="100%" height="22" style="display:block;" role="img" aria-label="染色体定位示意">
+          <!-- p-arm & q-arm rounded ideogram -->
+          <rect x="1" y="6" width="${Math.max(10, cen - 4)}" height="10" rx="5" fill="#ecebe6" stroke="#d4d4d8" stroke-width="1"/>
+          <rect x="${cen + 3}" y="6" width="${Math.max(10, 316 - cen)}" height="10" rx="5" fill="#ecebe6" stroke="#d4d4d8" stroke-width="1"/>
+          <!-- subtle cytogenetic bands -->
+          <rect x="${(cen * 0.25).toFixed(1)}" y="7" width="10" height="8" rx="1" fill="#e4e4e7" />
+          <rect x="${(cen * 0.62).toFixed(1)}" y="7" width="12" height="8" rx="1" fill="#dcdcd6" />
+          <rect x="${(cen + (316 - cen) * 0.22).toFixed(1)}" y="7" width="16" height="8" rx="1" fill="#dcdcd6" />
+          <rect x="${(cen + (316 - cen) * 0.56).toFixed(1)}" y="7" width="18" height="8" rx="1" fill="#e4e4e7" />
+          <rect x="${(cen + (316 - cen) * 0.80).toFixed(1)}" y="7" width="12" height="8" rx="1" fill="#dcdcd6" />
+          <!-- centromere pinch -->
+          <circle cx="${cen.toFixed(1)}" cy="11" r="3" fill="#a1a1aa" />
+          <!-- CNV locus highlight -->
+          <rect x="${x1.toFixed(1)}" y="3" width="${(x2 - x1).toFixed(1)}" height="16" rx="3" fill="${pinColor}" fill-opacity="0.22" stroke="${pinColor}" stroke-width="1.6" />
+        </svg>
+      `;
+    }
+
+    function getAxisExplain(axes, cnvType) {
+      return {
+        disease: "看这段里的基因，医学上有没有关联过已知疾病",
+        length: "看多出来或少了的那一小段有多长（越长牵扯越多）",
+        genes: "看一共波及了多少个真正干活的蛋白编码基因",
+        moi: "看是“单条错就发病(显性)”，还是“两条都错才发病(隐性)”",
+        dosage: cnvType === "DEL"
+          ? "缺失时看“里面的基因是不是少一份就会出事”"
+          : "重复时看“里面的基因是不是多一份就会出事”",
+        pop: "看健康人里有没有一样的（常见=多半无害，少见≠有害）"
+      };
+    }
+
+    function getAxisShortExplain(cnvType) {
+      return {
+        disease: "医学上是否关联已知疾病",
+        length: "片段越长牵扯范围越大",
+        genes: "波及的蛋白编码基因数量",
+        moi: "单条错就发病 vs 两条都错才发病",
+        dosage: cnvType === "DEL" ? "少一份是否敏感出事" : "多一份是否敏感出事",
+        pop: "健康人群中是否常见"
+      };
+    }
+
+    function renderRadarSvg(axes, tierLevel, cnvType) {
+      const W = 580, H = 360, cx = 290, cy = 180, R = 104, levels = 5;
+      const n = axes.length || 6;
+      const angle = i => (-Math.PI / 2) + (i * 2 * Math.PI / n);
+      const pt = (i, r) => [cx + r * Math.cos(angle(i)), cy + r * Math.sin(angle(i))];
+
+      const strokeCol = tierLevel === "high" ? "#e11d48" : (tierLevel === "elevated" ? "#d97706" : "#0d9488");
+      const gradStart = tierLevel === "high" ? "rgba(225,29,72,0.22)" : (tierLevel === "elevated" ? "rgba(217,119,6,0.20)" : "rgba(13,148,136,0.20)");
+      const gradEnd = tierLevel === "high" ? "rgba(225,29,72,0.03)" : (tierLevel === "elevated" ? "rgba(217,119,6,0.03)" : "rgba(13,148,136,0.03)");
+
+      // Circular polar rings (Apple Health / Oura aesthetic)
+      let ringsHtml = "";
+      for (let lv = 1; lv <= levels; lv++) {
+        const r = (R * lv) / levels;
+        const isOuter = lv === levels;
+        ringsHtml += `<circle cx="${cx}" cy="${cy}" r="${r.toFixed(1)}" fill="${isOuter ? "#faf9f6" : "none"}" stroke="${isOuter ? "#d4d4d8" : "#ecebe6"}" stroke-width="${isOuter ? 1.2 : 1}" ${lv % 2 === 1 && !isOuter ? 'stroke-dasharray="3 3"' : ''} />`;
+      }
+      // Subtle 36 compass micro-ticks on outer ring
+      let ticksHtml = "";
+      for (let t = 0; t < 36; t++) {
+        const a = (t * 2 * Math.PI) / 36;
+        const major = t % 6 === 0;
+        const r1 = R + 2, r2 = R + (major ? 7 : 4);
+        ticksHtml += `<line x1="${(cx + r1 * Math.cos(a)).toFixed(1)}" y1="${(cy + r1 * Math.sin(a)).toFixed(1)}" x2="${(cx + r2 * Math.cos(a)).toFixed(1)}" y2="${(cy + r2 * Math.sin(a)).toFixed(1)}" stroke="${major ? "#a1a1aa" : "#d4d4d8"}" stroke-width="${major ? 1.3 : 0.9}" />`;
+      }
+
+      let spokesHtml = "";
+      for (let i = 0; i < n; i++) {
+        const [x, y] = pt(i, R);
+        spokesHtml += `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#e4e4e7" stroke-width="1" />`;
+      }
+
+      const dataCoords = axes.map((ax, i) => {
+        const norm = Math.max(0.55, Math.min(levels, ax.level));
+        return pt(i, (R * norm) / levels);
+      });
+      const polyPts = dataCoords.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+
+      const dotColor = lv => lv >= 5 ? "#e11d48" : (lv >= 3 ? "#d97706" : "#0d9488");
+      const dotsHtml = dataCoords.map(([x, y], i) => {
+        const c = dotColor(axes[i].level);
+        return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5" fill="#ffffff" stroke="${c}" stroke-width="2.6" />`;
+      }).join("");
+
+      const shortExp = getAxisShortExplain(cnvType);
+      const labelsHtml = axes.map((ax, i) => {
+        const [lx, ly] = pt(i, R + 20);
+        const isTop = i === 0;
+        const isBottom = i === 3;
+        const anchor = (isTop || isBottom) ? "middle" : (lx > cx ? "start" : "end");
+        const dx = isTop || isBottom ? 0 : (lx > cx ? 8 : -8);
+        const baseY = isTop ? (ly - 34) : (isBottom ? (ly + 14) : (ly - 12));
+        const valCol = dotColor(ax.level);
+        const expLine = shortExp[ax.key] || "";
+        return `
+          <g>
+            <text x="${(lx + dx).toFixed(1)}" y="${baseY.toFixed(1)}" text-anchor="${anchor}" font-size="12.5" font-weight="650" fill="#18181b">${esc(ax.label)}</text>
+            <text x="${(lx + dx).toFixed(1)}" y="${(baseY + 15).toFixed(1)}" text-anchor="${anchor}" font-size="11.5" font-weight="650" fill="${valCol}">${esc(ax.short_value)}</text>
+            <text x="${(lx + dx).toFixed(1)}" y="${(baseY + 29).toFixed(1)}" text-anchor="${anchor}" font-size="10.5" fill="#71717a">${esc(expLine)}</text>
+          </g>
+        `;
+      }).join("");
+
+      return `
+        <svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:580px; height:auto; display:block;" role="img" aria-label="6维评估雷达图">
+          <defs>
+            <radialGradient id="polarGrad" cx="50%" cy="50%" r="55%">
+              <stop offset="0%" stop-color="${gradEnd}" />
+              <stop offset="100%" stop-color="${gradStart}" />
+            </radialGradient>
+          </defs>
+          ${ringsHtml}
+          ${ticksHtml}
+          ${spokesHtml}
+          <polygon points="${polyPts}" fill="url(#polarGrad)" stroke="${strokeCol}" stroke-width="2.2" stroke-linejoin="round" />
+          ${dotsHtml}
+          ${labelsHtml}
+        </svg>
+      `;
+    }
+
+    function stateToLevelClass(st) {
+      if (st === "high" || st === "high_risk") return "high";
+      if (st === "attention" || st === "elevated") return "elevated";
+      if (st === "low_signal" || st === "low") return "low";
+      return "neutral";
+    }
+
+    function renderResults(d) {
+      const score = d.summary.auto_score;
+      const tier = d.summary.tier_level || "uncertain";
+
+      // 1. Biological Locus Strip
+      const typePill = document.getElementById("locusTypePill");
+      typePill.textContent = d.input.type === "DEL" ? "缺失 · DEL (1 copy)" : "重复 · DUP (3 copies)";
+      typePill.className = "locus-pill " + (d.input.type === "DEL" ? "del" : "dup");
+      document.getElementById("locusCoordText").textContent = `chr${d.input.chrom}:${d.input.start.toLocaleString()}–${d.input.end.toLocaleString()}`;
+      document.getElementById("locusBuildTag").textContent = d.input.build;
+      document.getElementById("ideoChrLabel").textContent = `chr${d.input.chrom}`;
+      document.getElementById("ideogramSvg").innerHTML = renderIdeogramSvg(d.input.chrom, d.input.start, d.input.end, tier);
+
+      // 2. Hero Score Card
+      const scoreEl = document.getElementById("ovScore");
+      scoreEl.textContent = (score >= 0 ? "+" : "") + score.toFixed(2);
+      scoreEl.className = "score-num tnum tier-" + tier;
+
+      const verdictEl = document.getElementById("verdictPill");
+      verdictEl.textContent = d.summary.short_verdict || d.summary.prelim_tier;
+      verdictEl.className = "verdict-chip tier-" + tier;
+
+      const clamped = Math.max(-1.2, Math.min(1.2, score));
+      const pct = 50 + (clamped / 1.2) * 44;
+      document.getElementById("gaugePin").style.left = pct.toFixed(1) + "%";
+
+      document.getElementById("kpiLen").textContent = d.input.length_kb >= 1000
+        ? (d.input.length_kb / 1000).toFixed(2) + " Mb"
+        : d.input.length_kb + " kb";
+      document.getElementById("kpiPc").textContent = d.summary.protein_coding_count + " 个";
+      document.getElementById("kpiReg").textContent = d.regions.length > 0 ? `命中 ${d.regions.length} 处` : "未命中";
+
+      // 3. Polar 6D Radar
+      const axes = d.radar_axes || [];
+      document.getElementById("radarWrap").innerHTML = renderRadarSvg(axes, tier, d.input.type);
+
+      // 4. 6 Biomarker Bento Tiles
+      const axisExplain = getAxisExplain(axes, d.input.type);
+      document.getElementById("dimGrid").innerHTML = axes.map(ax => {
+        const cls = stateToLevelClass(ax.state);
+        const lv = Math.max(0, Math.min(5, Math.round(ax.level || 0)));
+        const segClass = lv >= 5 ? "on-high" : (lv >= 3 ? "on-elevated" : "on-low");
+        const segs = Array.from({ length: 5 }, (_, idx) => `<span class="seg ${idx < lv ? segClass : ""}"></span>`).join("");
+        return `
+          <div class="metric-tile">
+            <div class="tile-top">
+              <span class="tile-name"><span class="dot dot-${cls}"></span>${esc(ax.label)}</span>
+              <span class="status-pill pill-${cls}">${esc(ax.yes_no)}</span>
+            </div>
+            <div class="tile-value tnum">${esc(ax.short_value)}</div>
+            <div class="seg-bar" aria-hidden="true">${segs}</div>
+            <div class="tile-explain">${esc(axisExplain[ax.key] || "")}</div>
+            <div class="tile-tip">${esc(ax.tip)}</div>
+          </div>
+        `;
+      }).join("");
+
+      // 5. Known ClinGen Regions (only if hit)
+      const regCard = document.getElementById("regionsCard");
+      if (d.regions.length > 0) {
+        regCard.style.display = "block";
+        document.getElementById("regionsTable").innerHTML = `
+          <table>
+            <thead><tr><th>综合征区域</th><th>覆盖比例</th><th>HI (缺失)</th><th>TS (重复)</th></tr></thead>
+            <tbody>${d.regions.map(r => `
+              <tr>
+                <td><a href="${esc(r.url)}" target="_blank" rel="noopener"><strong>${esc(r.region_name)}</strong></a></td>
+                <td>${r.complete_inclusion ? '<span class="status-pill pill-high">完整包含</span>' : `<span class="tnum">${r.pct_of_region}%</span>`}</td>
+                <td><span class="tag ${r.hi_score === "3" ? "tag-hi3" : ""}">${esc(r.hi_label)}</span></td>
+                <td><span class="tag ${r.ts_score === "3" ? "tag-hi3" : ""}">${esc(r.ts_label)}</span></td>
+              </tr>`).join("")}
+            </tbody>
+          </table>
+        `;
+      } else {
+        regCard.style.display = "none";
+      }
+
+      // 6. Gene Table
+      document.getElementById("geneCountHint").textContent = `共 ${d.genes.length} 个蛋白编码基因`;
+      if (d.genes.length === 0) {
+        document.getElementById("genesTable").innerHTML = `<p style="color:var(--muted); margin:0; font-size:13px;">该区间未检出蛋白编码基因。</p>`;
+      } else {
+        const moiName = {
+          "AR": "常染色体隐性 (AR)", "AD": "常染色体显性 (AD)", "XL": "X 连锁 (XL)",
+          "XLR": "X 连锁隐性 (XLR)", "XLD": "X 连锁显性 (XLD)", "SD": "半显性 (SD)"
+        };
+        document.getElementById("genesTable").innerHTML = `
+          <table>
+            <thead><tr><th>基因</th><th>遗传方式</th><th>剂量敏感 (HI / TS)</th><th>关联疾病（中文病名 + 证据级别）</th><th>外链</th></tr></thead>
+            <tbody>${d.genes.map(g => {
+              const strongSet = new Set(g.strong_moi_codes || []);
+              const weakOnly = (g.weak_moi_codes || []).filter(c => !strongSet.has(c) && c !== "OTHER");
+              const strongTags = Array.from(strongSet).map(c => {
+                const cls = c === "AR" ? "tag-ar" : ((c === "AD" || c === "XLD" || c === "SD") ? "tag-ad" : "");
+                return `<span class="tag ${cls}">${esc(moiName[c] || c)}</span>`;
+              });
+              const weakTags = weakOnly.map(c => `<span class="tag tag-weak" title="仅在低级别/支持性条目中出现">${esc(c)} (仅支持性)</span>`);
+              const moiHtml = (strongTags.length || weakTags.length) ? (strongTags.join("") + weakTags.join("")) : `<span style="color:var(--muted);">未见明确记录</span>`;
+
+              const shownZh = new Set();
+              const disRows = (g.diseases || []).slice(0, 4).map(dis => {
+                if (dis.disease_title_zh) shownZh.add(dis.disease_title_zh);
+                const moTag = dis.moi_code && dis.moi_code !== "OTHER" ? ` · ${dis.moi_code}` : "";
+                return `<div style="margin-bottom:5px;">
+                  <div style="font-weight:600; color:var(--ink);">${esc(dis.disease_title_zh || dis.disease_title)}</div>
+                  <div style="font-size:11.5px; color:var(--muted);">${esc(dis.classification_zh + moTag)}</div>
+                </div>`;
+              }).join("");
+              const extraOrpha = (g.orphanet_zh_diseases || []).filter(o => !shownZh.has(o.name_zh)).slice(0, 2);
+              const orphaHtml = extraOrpha.length
+                ? `<div style="margin-top:4px; font-size:11.5px; color:var(--muted);">Orphanet：${extraOrpha.map(o => `<span class="tag">${esc(o.name_zh)}</span>`).join("")}</div>`
+                : "";
+              const disHtml = (disRows || orphaHtml) ? (disRows + orphaHtml) : `<span style="color:var(--muted);">GenCC / Orphanet 暂未见关联疾病</span>`;
+
+              return `<tr>
+                <td><a class="gene-link" href="${esc(g.links.clingen)}" target="_blank" rel="noopener">${esc(g.symbol)}</a></td>
+                <td>${moiHtml}</td>
+                <td>
+                  <div><span class="tag ${g.hi_score === "3" ? "tag-hi3" : ""}">HI: ${esc(g.hi_label)}</span></div>
+                  <div><span class="tag ${g.ts_score === "3" ? "tag-hi3" : ""}">TS: ${esc(g.ts_label)}</span></div>
+                </td>
+                <td>${disHtml}</td>
+                <td style="white-space:nowrap; font-size:12px;">
+                  <a href="${esc(g.links.gencc)}" target="_blank" rel="noopener">GenCC</a> ·
+                  <a href="${esc(g.links.omim)}" target="_blank" rel="noopener">OMIM</a>
+                </td>
+              </tr>`;
+            }).join("")}</tbody>
+          </table>
+        `;
+      }
+
+      const ncDetails = document.getElementById("ncDetails");
+      if (d.non_coding_genes.length > 0) {
+        ncDetails.style.display = "block";
+        document.getElementById("nonCodingSummary").textContent = `展开其余 ${d.non_coding_genes.length} 个非编码 RNA / 假基因`;
+        document.getElementById("nonCodingList").innerHTML = d.non_coding_genes.map(g => `<span class="tag">${esc(g.symbol)}</span>`).join("");
+      } else {
+        ncDetails.style.display = "none";
+      }
+
+      // 7. Drawer 1: ACMG Breakdown
+      document.getElementById("sumAcmg").textContent = `共 ${d.acmg_rules.length} 条规则 · 小计 ${(score >= 0 ? "+" : "") + score.toFixed(2)} 分`;
+      const statusBadge = {
+        met: '<span class="status-pill pill-low">已触发</span>',
+        not_met: '<span class="status-pill pill-neutral">未触发</span>',
+        manual: '<span class="status-pill pill-elevated">需人工补齐</span>'
+      };
+      document.getElementById("acmgTable").innerHTML = `
+        <table>
+          <thead><tr><th>条款</th><th>规则</th><th>状态</th><th>分值</th><th>触发说明</th></tr></thead>
+          <tbody>${d.acmg_rules.map(r => {
+            const ptStr = r.points == null ? "待人工" : ((r.points >= 0 ? "+" : "") + r.points.toFixed(2));
+            return `
+            <tr>
+              <td class="mono" style="font-weight:650; white-space:nowrap;">${esc(r.code)}</td>
+              <td style="font-weight:500; color:var(--ink);">${esc(r.name)}</td>
+              <td style="white-space:nowrap;">${statusBadge[r.status] || esc(r.status)}</td>
+              <td class="mono" style="font-weight:700; white-space:nowrap;">${ptStr}</td>
+              <td>${esc(r.detail)}</td>
+            </tr>`;
+          }).join("")}
+          </tbody>
+        </table>
+      `;
+
+      // 8. Drawer 2: gnomAD-SV
+      const gn = d.gnomad_sv;
+      if (gn.status === "ok") {
+        const ho = gn.high_overlap_count || 0;
+        const maxHoAf = gn.high_overlap_max_af != null ? (gn.high_overlap_max_af * 100).toFixed(3) : "0.000";
+        document.getElementById("sumGnomad").textContent = `同向 ${gn.same_dir_count} 条 · 互重叠 ≥50% 共 ${ho} 条（最高 AF ${maxHoAf}%）`;
+        const gnomadUrl = `https://gnomad.broadinstitute.org/region/${encodeURIComponent(d.input.chrom)}-${d.input.start}-${d.input.end}?dataset=${encodeURIComponent(gn.dataset || "gnomad_sv_r2_1")}`;
+        const rows = (gn.variants || []).map(v => `
+          <tr>
+            <td class="mono"><a href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.variant_id)}</a></td>
+            <td>${esc(v.type)}</td>
+            <td class="tnum">${v.length_kb} kb</td>
+            <td class="tnum">${v.reciprocal_overlap_pct}% ${v.reciprocal_overlap_pct >= 50 ? '<span class="status-pill pill-low">高重叠</span>' : ''}</td>
+            <td class="mono" style="font-weight:650;">${v.af_pct != null ? v.af_pct + "%" : "-"}</td>
+            <td class="tnum">${v.ac != null ? v.ac : "-"} / ${v.an != null ? v.an : "-"}</td>
+          </tr>`).join("");
+        document.getElementById("gnomadBox").innerHTML = `
+          <div style="font-size:12.5px; color:var(--muted); margin-bottom:10px;">
+            来源：<a href="${esc(gnomadUrl)}" target="_blank" rel="noopener">${esc(gn.dataset_label || gn.dataset)}</a>（区间共检索 ${gn.total_region_svs ?? 0} 条结构变异，同向 ${gn.same_dir_count ?? 0} 条）。
+          </div>
+          ${rows ? `<div class="table-wrap"><table>
+            <thead><tr><th>变异 ID</th><th>类型</th><th>长度</th><th>互重叠度</th><th>人群频率 AF</th><th>携带数 AC/AN</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table></div>` : `<p style="font-size:13px; color:var(--muted); margin:0;">未检出同方向结构变异。</p>`}
+        `;
+      } else {
+        document.getElementById("sumGnomad").textContent = "暂未查到 / 可点外链查看";
+        document.getElementById("gnomadBox").innerHTML = `<p style="font-size:13px; color:var(--muted); margin:0;">${esc(gn.error || "请点击下方 gnomAD 外链直接查看。")}</p>`;
+      }
+
+      // 9. Drawer 3: ClinVar & Deep Links
+      const cv = d.clinvar;
+      if (cv.status === "ok") {
+        document.getElementById("sumClinvar").textContent = `区间命中 ${cv.total_region_hits} 条 · 10 个官方外链`;
+        const c = cv.counts;
+        document.getElementById("clinvarBox").innerHTML = `
+          <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px;">
+            <span class="status-pill pill-high">致病 P: ${c["Pathogenic"]}</span>
+            <span class="status-pill pill-elevated">可能致病 LP: ${c["Likely pathogenic"]}</span>
+            <span class="status-pill pill-neutral">意义未明 VUS: ${c["Uncertain significance"]}</span>
+            <span class="status-pill pill-low">良性 / 可能良性: ${c["Benign"] + c["Likely benign"]}</span>
+          </div>
+        `;
+      } else {
+        document.getElementById("sumClinvar").textContent = "外链直达";
+        document.getElementById("clinvarBox").innerHTML = "";
+      }
+      document.getElementById("deepLinksGrid").innerHTML = d.deep_links.map(l => `
+        <a class="link-card" href="${esc(l.url)}" target="_blank" rel="noopener">
+          <strong>${esc(l.name)} ↗</strong>
+          <span>${esc(l.desc)}</span>
+        </a>
+      `).join("");
+
+      // 10. Editorial Footer
+      const m = d.provenance.metadata;
+      document.getElementById("provenanceFooter").innerHTML = `
+        <div class="source-pills">
+          <span style="font-weight:600; color:var(--ink-2); margin-right:4px;">数据来源</span>
+          <a class="source-pill" href="https://search.clinicalgenome.org/kb/gene-dosage" target="_blank" rel="noopener">ClinGen</a>
+          <a class="source-pill" href="https://thegencc.org/" target="_blank" rel="noopener">GenCC</a>
+          <a class="source-pill" href="https://www.ensembl.org/" target="_blank" rel="noopener">Ensembl</a>
+          <a class="source-pill" href="https://www.orphadata.com/" target="_blank" rel="noopener">Orphanet 中文库</a>
+          <a class="source-pill" href="https://mondo.monarchinitiative.org/" target="_blank" rel="noopener">MONDO</a>
+          <a class="source-pill" href="https://gnomad.broadinstitute.org/" target="_blank" rel="noopener">gnomAD-SV</a>
+          <a class="source-pill" href="https://www.ncbi.nlm.nih.gov/clinvar/" target="_blank" rel="noopener">ClinVar</a>
+          <a class="source-pill" href="https://dgv.tcag.ca/" target="_blank" rel="noopener">DGV</a>
+          <a class="source-pill" href="https://www.deciphergenomics.org/" target="_blank" rel="noopener">DECIPHER</a>
+          <a class="source-pill" href="https://www.omim.org/" target="_blank" rel="noopener">OMIM</a>
+        </div>
+        <div style="font-size:11.5px; color:var(--muted);">本地权威开源库同步于 ${esc(m.synced_at || "-")} · 不收集个人身份信息；本地缓存未命中时仅向 Ensembl / gnomAD / ClinVar 公开接口发送匿名区间坐标</div>
+        <section class="disclaimer-box" id="legalDisclaimer" aria-label="免责声明与使用条款">
+          <h4>免责声明与使用条款</h4>
+          <ol>
+            <li><strong>个人学习项目与非解释声明：</strong>本网站仅为个人学习与技术实践项目，用于公开基因组学数据的规则检索与展示，<strong>不具备任何临床、医学或基因检测报告的解释能力</strong>。本网站不属于《医疗器械监督管理条例》界定的医疗器械或体外诊断软件，亦不构成任何形式的临床诊断、产前诊断、医疗建议、治疗方案或遗传咨询服务。</li>
+            <li><strong>数据来源与客观局限性：</strong>本网站输出的所有基因注释、疾病关联、剂量敏感性及规则计分均基于第三方公开开源数据库（ClinGen、GenCC、Ensembl、Orphanet、gnomAD-SV、ClinVar 等）按既定规则自动汇总。受限于公开数据库更新滞后、参考基因组版本差异、人群覆盖偏差以及未纳入临床表型、家系验证、嵌合比例与真实断点细节等因素，开发者不对所展示信息的完整性、准确性、实时性或特定临床适用性作任何明示或默示保证。</li>
+            <li><strong>医疗决策与责任豁免：</strong>任何临床诊断、产前诊断、生育决策（包括但不限于妊娠继续或终止）及其他医疗行为，均须由具备合法执业资质的医疗机构及执业医师、遗传咨询师结合完整临床资料作出。因访问、使用、依赖、误读本网站信息或因第三方数据源错误、服务中断而产生的任何直接、间接、附带或衍生损害，在适用法律允许的最大范围内，开发者不承担任何民事、行政或其他法律责任。</li>
+            <li><strong>使用确认：</strong>访问或继续使用本网站即视为您已充分阅读、理解并自愿接受本免责声明的全部内容；如您不同意上述任何条款，请立即停止使用本网站。</li>
+          </ol>
+        </section>
+      `;
+    }
+  </script>
+</body>
+</html>
