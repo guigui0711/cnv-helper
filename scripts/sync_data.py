@@ -15,7 +15,7 @@ import sys
 import urllib.request
 import xml.etree.ElementTree as ET
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA_DIR = os.path.join(BASE_DIR, "data")
+DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR") or os.path.join(BASE_DIR, "data"))
 RAW_DIR = os.path.join(DATA_DIR, "raw")
 DB_PATH = os.path.join(DATA_DIR, "cnv.db")
 
@@ -361,47 +361,80 @@ def load_mondo_orpha_map(conn: sqlite3.Connection, path: str) -> int:
     return len(rows)
 
 
+def _copy_existing_api_cache(old_db: str, new_conn: sqlite3.Connection) -> int:
+    if not os.path.exists(old_db):
+        return 0
+    try:
+        old_conn = sqlite3.connect(old_db)
+        rows = old_conn.execute("SELECT cache_key, payload, created_at FROM api_cache").fetchall()
+        old_conn.close()
+        if rows:
+            new_conn.executemany(
+                "INSERT OR REPLACE INTO api_cache(cache_key, payload, created_at) VALUES (?, ?, ?)",
+                rows,
+            )
+            new_conn.commit()
+        return len(rows)
+    except Exception:
+        return 0
+
+
 def main():
     reuse = "--reuse-existing" in sys.argv
+    cleanup_raw = "--cleanup-raw" in sys.argv
     os.makedirs(DATA_DIR, exist_ok=True)
     paths = {}
     for name, (url, ext) in SOURCES.items():
         paths[name] = download_file(name, url, ext, reuse=reuse)
 
-    conn = sqlite3.connect(DB_PATH)
-    init_db(conn)
+    tmp_db = f"{DB_PATH}.tmp.{os.getpid()}"
+    if os.path.exists(tmp_db):
+        os.remove(tmp_db)
 
-    counts = {
-        "clingen_gene_GRCh37": load_clingen_genes(conn, "GRCh37", paths["clingen_gene_GRCh37"]),
-        "clingen_gene_GRCh38": load_clingen_genes(conn, "GRCh38", paths["clingen_gene_GRCh38"]),
-        "clingen_region_GRCh37": load_clingen_regions(conn, "GRCh37", paths["clingen_region_GRCh37"]),
-        "clingen_region_GRCh38": load_clingen_regions(conn, "GRCh38", paths["clingen_region_GRCh38"]),
-        "gencc_assertions": load_gencc(conn, paths["gencc_submissions"]),
-        "orphanet_zh": load_orphanet_zh(conn, paths["orphanet_zh_product1"]),
-        "orphanet_gene_disease": load_orphanet_gene_disease(conn, paths["orphanet_en_product6"]),
-        "mondo_orpha_map": load_mondo_orpha_map(conn, paths["mondo_orpha_sssom"]),
-    }
+    conn = sqlite3.connect(tmp_db)
+    try:
+        init_db(conn)
+        counts = {
+            "clingen_gene_GRCh37": load_clingen_genes(conn, "GRCh37", paths["clingen_gene_GRCh37"]),
+            "clingen_gene_GRCh38": load_clingen_genes(conn, "GRCh38", paths["clingen_gene_GRCh38"]),
+            "clingen_region_GRCh37": load_clingen_regions(conn, "GRCh37", paths["clingen_region_GRCh37"]),
+            "clingen_region_GRCh38": load_clingen_regions(conn, "GRCh38", paths["clingen_region_GRCh38"]),
+            "gencc_assertions": load_gencc(conn, paths["gencc_submissions"]),
+            "orphanet_zh": load_orphanet_zh(conn, paths["orphanet_zh_product1"]),
+            "orphanet_gene_disease": load_orphanet_gene_disease(conn, paths["orphanet_en_product6"]),
+            "mondo_orpha_map": load_mondo_orpha_map(conn, paths["mondo_orpha_sssom"]),
+        }
+        preserved_cache = _copy_existing_api_cache(DB_PATH, conn)
 
-    now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-    meta = [
-        ("synced_at", now),
-        ("clingen_source", "https://ftp.clinicalgenome.org/ (CC0)"),
-        ("gencc_source", "https://thegencc.org/download (CC0 1.0, excludes OMIM)"),
-        ("orphanet_zh_source", "Orphadata zh_product1.xml + en_product6.xml (CC BY 4.0; 中文名库停更于 2020-06)"),
-        ("mondo_orpha_source", "Monarch MONDO exactMatch Orphanet SSSOM (CC BY 4.0)"),
-        ("gnomad_sv_source", "gnomAD-SV v2.1 (GRCh37) / v4.1 (GRCh38) via GraphQL API (CC0, 本地缓存)"),
-        ("ruleset_version", "ACMG-ClinGen-2020-Riggs-Deterministic-Subset-v1.1"),
-    ] + [(f"count_{k}", str(v)) for k, v in counts.items()]
+        now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        meta = [
+            ("synced_at", now),
+            ("clingen_source", "https://ftp.clinicalgenome.org/ (CC0)"),
+            ("gencc_source", "https://thegencc.org/download (CC0 1.0, excludes OMIM)"),
+            ("orphanet_zh_source", "Orphadata zh_product1.xml + en_product6.xml (CC BY 4.0; 中文名库停更于 2020-06)"),
+            ("mondo_orpha_source", "Monarch MONDO exactMatch Orphanet SSSOM (CC BY 4.0)"),
+            ("gnomad_sv_source", "gnomAD-SV v2.1 (GRCh37) / v4.1 (GRCh38) via GraphQL API (CC0, 本地缓存)"),
+            ("ruleset_version", "ACMG-ClinGen-2020-Riggs-Deterministic-Subset-v1.1"),
+        ] + [(f"count_{k}", str(v)) for k, v in counts.items()]
 
-    conn.executemany("INSERT INTO metadata(key, value) VALUES (?, ?)", meta)
-    conn.commit()
-    conn.close()
+        conn.executemany("INSERT INTO metadata(key, value) VALUES (?, ?)", meta)
+        conn.commit()
+        conn.close()
+        os.replace(tmp_db, DB_PATH)
+    except Exception:
+        conn.close()
+        if os.path.exists(tmp_db):
+            os.remove(tmp_db)
+        raise
+
+    if cleanup_raw and os.path.isdir(RAW_DIR):
+        import shutil
+        shutil.rmtree(RAW_DIR, ignore_errors=True)
 
     print("\n=== SQLite database built successfully ===")
-    print(f"DB: {DB_PATH}")
+    print(f"DB: {DB_PATH} (preserved api_cache: {preserved_cache} rows)")
     for k, v in counts.items():
         print(f"  {k}: {v:,} rows")
-
 
 if __name__ == "__main__":
     main()

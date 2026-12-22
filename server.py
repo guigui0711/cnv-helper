@@ -11,14 +11,25 @@ import datetime
 import json
 import os
 import re
+import shutil
 import sqlite3
+import subprocess
+import sys
+import threading
+import time
 import urllib.parse
 import urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(BASE_DIR, "data", "cnv.db")
+BUNDLED_DB_PATH = os.path.join(BASE_DIR, "data", "cnv.db")
+DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR") or os.path.join(BASE_DIR, "data"))
+DB_PATH = os.path.join(DATA_DIR, "cnv.db")
 STATIC_DIR = os.path.join(BASE_DIR, "static")
+SYNC_SCRIPT = os.path.join(BASE_DIR, "scripts", "sync_data.py")
+
+SYNC_STATE = {"running": False, "last_run_utc": None, "last_error": None}
+SYNC_LOCK = threading.Lock()
 
 # Chromosome max lengths (GRCh37 & GRCh38) for strict coordinate validation
 CHR_LENGTHS = {
@@ -1284,7 +1295,9 @@ class CNVHandler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/api/health":
-            self._send_json({"status": "ok", "metadata": get_metadata()})
+            db_ready = os.path.exists(DB_PATH)
+            meta = get_metadata() if db_ready else {}
+            self._send_json({"status": "ok", "db_ready": db_ready, "metadata": meta, "sync": SYNC_STATE})
             return
         if self.path == "/" or self.path.startswith("/?"):
             self.path = "/index.html"
@@ -1305,6 +1318,9 @@ class CNVHandler(SimpleHTTPRequestHandler):
             return
 
         if self.path == "/api/analyze":
+            if not os.path.exists(DB_PATH):
+                self._send_json({"error": "本地权威数据库正在首次初始化同步中，请约 1 分钟后刷新重试。"}, 503)
+                return
             result, status = analyze_cnv(payload)
             self._send_json(result, status)
             return
@@ -1316,11 +1332,72 @@ class CNVHandler(SimpleHTTPRequestHandler):
         pass
 
 
+def _bootstrap_db():
+    os.makedirs(DATA_DIR, exist_ok=True)
+    if not os.path.exists(DB_PATH) and os.path.exists(BUNDLED_DB_PATH) and os.path.abspath(BUNDLED_DB_PATH) != os.path.abspath(DB_PATH):
+        shutil.copy2(BUNDLED_DB_PATH, DB_PATH)
+
+
+def _db_age_hours():
+    if not os.path.exists(DB_PATH):
+        return float("inf")
+    try:
+        synced_at = get_metadata().get("synced_at", "")
+        dt = datetime.datetime.strptime(synced_at, "%Y-%m-%d %H:%M UTC").replace(tzinfo=datetime.timezone.utc)
+        return (datetime.datetime.now(datetime.timezone.utc) - dt).total_seconds() / 3600.0
+    except Exception:
+        return float("inf")
+
+
+def _run_db_sync():
+    if not os.path.exists(SYNC_SCRIPT):
+        return
+    with SYNC_LOCK:
+        if SYNC_STATE["running"]:
+            return
+        SYNC_STATE["running"] = True
+    try:
+        env = os.environ.copy()
+        env["DATA_DIR"] = DATA_DIR
+        cmd = [sys.executable, SYNC_SCRIPT, "--cleanup-raw"]
+        proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=600)
+        SYNC_STATE["last_run_utc"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        SYNC_STATE["last_error"] = None if proc.returncode == 0 else (proc.stderr or proc.stdout)[-400:]
+    except Exception as e:
+        SYNC_STATE["last_error"] = str(e)
+    finally:
+        SYNC_STATE["running"] = False
+
+
+def _start_auto_sync_thread():
+    try:
+        interval_hours = float(os.environ.get("AUTO_SYNC_HOURS", "24"))
+    except ValueError:
+        interval_hours = 24.0
+    if interval_hours <= 0:
+        return
+
+    def _loop():
+        while True:
+            age = _db_age_hours()
+            if age >= interval_hours:
+                _run_db_sync()
+                sleep_sec = max(300.0, interval_hours * 3600.0)
+            else:
+                sleep_sec = max(300.0, (interval_hours - age) * 3600.0)
+            time.sleep(min(sleep_sec, 3600.0))
+
+    t = threading.Thread(target=_loop, name="db-auto-sync", daemon=True)
+    t.start()
+
+
 def main():
+    _bootstrap_db()
+    _start_auto_sync_thread()
     port = int(os.environ.get("PORT", "8765"))
     host = os.environ.get("HOST", "127.0.0.1")
     server = ThreadingHTTPServer((host, port), CNVHandler)
-    print(f"CNV/VUS Helper running at http://{host}:{port}")
+    print(f"CNV Helper running at http://{host}:{port} (DATA_DIR={DATA_DIR})", flush=True)
     server.serve_forever()
 
 

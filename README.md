@@ -33,6 +33,22 @@ python3 scripts/sync_data.py
 python3 server.py
 ```
 
+## 云端部署（通用：ZCode Sites / Docker / Render / Railway / 自有 Linux）
+
+服务已做全平台通用适配，**内置每 24 小时后台自动更新开源数据库线程**（写入临时库后原子切换，保留 `api_cache`，拉取失败不影响线上旧库）：
+
+- **环境变量**：
+  - `HOST`：监听地址（本地默认 `127.0.0.1`，`start.sh` / 容器默认 `0.0.0.0`）
+  - `PORT`：监听端口（本地默认 `8765`，`start.sh` / 容器默认 `3000`）
+  - `DATA_DIR`：SQLite 数据目录（默认 `./data`，云端如 ZCode Sites / Docker 可指向 `/data`）
+  - `AUTO_SYNC_HOURS`：自动同步周期（小时，默认 `24`，设为 `0` 关闭）
+- **ZCode Sites**：用 [ZCode](https://zcode.z.ai/) 打开本仓库目录，直接运行部署（根目录 `start.sh` 已按 `0.0.0.0:3000` 与 `$DATA_DIR` 规范就绪）。
+- **Docker / Render / Railway / Fly.io**：
+  ```bash
+  docker build -t cnv-helper .
+  docker run -p 3000:3000 -v cnv_data:/data cnv-helper
+  ```
+
 启动后在浏览器访问 `http://127.0.0.1:8765/` 即可使用。
 
 ## 开源数据来源
