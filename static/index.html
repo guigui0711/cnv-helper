@@ -918,24 +918,24 @@
         border-top: 1px solid var(--line);
       }
       .wrap { padding: 18px 14px 52px; }
-      .spotlight-section { margin-bottom: 20px; }
-      .spotlight-heading { font-size: 19px; line-height: 1.35; margin-bottom: 12px; }
+      .spotlight-section { margin-bottom: 18px; }
+      .spotlight-heading { font-size: 18px; line-height: 1.35; margin-bottom: 12px; }
       .spotlight-bar {
         padding: 5px 5px 5px 12px;
-        border-radius: 15px;
+        border-radius: 14px;
         gap: 6px;
       }
-      .spotlight-bar input { font-size: 16px; padding: 8px 4px; }
-      .btn-primary { padding: 9px 14px; font-size: 13.5px; border-radius: 11px; }
+      .spotlight-bar input { font-size: 16px; font-weight: 400; padding: 8px 4px; }
+      .btn-primary { padding: 9px 14px; font-size: 14px; border-radius: 10px; }
       .spotlight-sub { gap: 6px; }
-      .chip { padding: 5px 10px; font-size: 12px; }
+      .chip { padding: 5px 10px; font-size: 12.5px; }
       .locus-strip { padding: 12px 14px; gap: 10px; }
-      .locus-coord { font-size: 13px; word-break: break-all; }
+      .locus-coord { font-size: 12.5px; font-weight: 600; word-break: break-all; }
       .ideogram-wrap { min-width: 100%; max-width: 100%; }
       .card, .table-card { padding: 16px 15px; border-radius: 18px; }
-      .score-card { gap: 16px; }
-      .score-num { font-size: 44px; }
-      .verdict-chip { font-size: 12px; padding: 5px 11px; }
+      .score-card { gap: 14px; }
+      .score-num { font-size: 40px; }
+      .verdict-chip { font-size: 12.5px; padding: 5px 11px; }
       .stat-strip { gap: 8px; padding-top: 14px; }
       .stat-item .k { font-size: 12px; }
       .stat-item .v { font-size: 15px; }
@@ -951,9 +951,10 @@
       }
       .bento-6 { gap: 10px; }
       .metric-tile { padding: 14px 15px; border-radius: 15px; }
-      .tile-name { font-size: 13.5px; }
-      .tile-value { font-size: 18px; }
-      .tile-explain, .tile-tip, .score-footnote { font-size: 12px; }
+      .tile-name { font-size: 14px; }
+      .tile-value { font-size: 16px; }
+      .tile-explain, .tile-tip, .score-footnote { font-size: 12.5px; }
+      .status-pill, .tag { font-size: 11.5px; }
       .gene-table-desktop { display: none; }
       .gene-cards-mobile { display: block; }
       th, td { padding: 10px 9px; font-size: 12px; }
@@ -961,7 +962,7 @@
       .sum-right { font-size: 12px; padding-left: 28px; }
       .drawer-body { padding: 4px 15px 16px; }
       .links-grid { grid-template-columns: 1fr; }
-      .disclaimer-box { padding: 13px 14px; font-size: 12px; line-height: 1.65; }
+      .disclaimer-box { padding: 13px 14px; font-size: 12.5px; line-height: 1.65; }
     }
   </style>
 </head>
@@ -1424,11 +1425,13 @@
     }
 
     function renderRadarSvg(axes, tierLevel, cnvType) {
-      const isCompact = window.innerWidth <= 560;
-      const W = isCompact ? 360 : 580;
-      const H = isCompact ? 304 : 364;
+      const wrapEl = document.getElementById("radarWrap");
+      const wrapW = wrapEl ? wrapEl.getBoundingClientRect().width : 0;
+      const isCompact = (wrapW > 0 && wrapW <= 440) || window.innerWidth <= 640;
+      const W = isCompact ? 344 : 580;
+      const H = isCompact ? 276 : 364;
       const cx = W / 2, cy = H / 2;
-      const R = isCompact ? 78 : 108;
+      const R = isCompact ? 62 : 108;
       const levels = 5;
       const n = axes.length || 6;
       const angle = i => (-Math.PI / 2) + (i * 2 * Math.PI / n);
@@ -1501,8 +1504,8 @@
         if (isCompact) {
           return `
             <g>
-              <text x="${(lx + dx).toFixed(1)}" y="${baseY.toFixed(1)}" text-anchor="${anchor}" font-size="11.5" font-weight="650" fill="#18181b">${esc(ax.label)}</text>
-              <text x="${(lx + dx).toFixed(1)}" y="${(baseY + 14).toFixed(1)}" text-anchor="${anchor}" font-size="10.5" font-weight="650" fill="${valCol}">${esc(ax.short_value)}</text>
+              <text x="${(lx + dx).toFixed(1)}" y="${baseY.toFixed(1)}" text-anchor="${anchor}" font-size="12.5" font-weight="650" fill="#18181b">${esc(ax.label)}</text>
+              <text x="${(lx + dx).toFixed(1)}" y="${(baseY + 15).toFixed(1)}" text-anchor="${anchor}" font-size="11.5" font-weight="650" fill="${valCol}">${esc(ax.short_value)}</text>
             </g>
           `;
         }
@@ -1546,7 +1549,9 @@
       return "neutral";
     }
 
+    let lastRenderedData = null;
     function renderResults(d) {
+      lastRenderedData = d;
       const score = d.summary.auto_score;
       const tier = d.summary.tier_level || "uncertain";
 
@@ -1730,14 +1735,13 @@
             <div class="gene-mcard-top">
               <div class="gene-mcard-left">
                 <a class="gene-link" href="${esc(g.links.clingen)}" target="_blank" rel="noopener">${esc(g.symbol)}</a>
-                ${covBadge}
               </div>
               <div class="gene-mcard-links">
                 <a href="${esc(g.links.gencc)}" target="_blank" rel="noopener">GenCC</a> ·
                 <a href="${esc(g.links.omim)}" target="_blank" rel="noopener">OMIM</a>
               </div>
             </div>
-            <div class="gene-mcard-row">${moiHtml}</div>
+            <div class="gene-mcard-row">${covBadge}${moiHtml}</div>
             <div class="gene-mcard-row">
               <span class="tag ${g.hi_score === "3" ? "tag-hi3" : ""}">HI: ${esc(g.hi_label)}</span>
               <span class="tag ${g.ts_score === "3" ? "tag-hi3" : ""}">TS: ${esc(g.ts_label)}</span>
@@ -1910,6 +1914,17 @@
         </section>
       `;
     }
+    let _resizeTimer = null;
+    window.addEventListener("resize", () => {
+      if (!lastRenderedData) return;
+      clearTimeout(_resizeTimer);
+      _resizeTimer = setTimeout(() => {
+        const d = lastRenderedData;
+        document.getElementById("radarWrap").innerHTML = renderRadarSvg(
+          d.radar_axes || [], d.summary.tier_level || "uncertain", d.input.type
+        );
+      }, 120);
+    });
   </script>
 </body>
 </html>
