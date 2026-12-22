@@ -1318,26 +1318,70 @@
 
     function renderIdeogramSvg(chrom, start, end, tier) {
       const total = CHR_LENGTHS[chrom] || 150000000;
-      const cen = (CHR_CENTROMERE[chrom] || 0.35) * 320;
-      const x1 = Math.max(2, Math.min(316, (start / total) * 320));
-      const x2 = Math.max(x1 + 5, Math.min(318, (end / total) * 320));
+      const W = 360, H = 34, pad = 6, usable = W - pad * 2;
+      const cen = pad + (CHR_CENTROMERE[chrom] || 0.35) * usable;
+      const x1 = Math.max(pad + 1, Math.min(W - pad - 6, pad + (start / total) * usable));
+      const x2 = Math.max(x1 + 6, Math.min(W - pad - 1, pad + (end / total) * usable));
+      const mid = (x1 + x2) / 2;
       const pinColor = tier === "high" ? "#e11d48" : (tier === "elevated" ? "#d97706" : "#0d9488");
+      const pinGlow = tier === "high" ? "rgba(225,29,72,0.28)" : (tier === "elevated" ? "rgba(217,119,6,0.28)" : "rgba(13,148,136,0.26)");
+      const pW = Math.max(18, cen - pad - 5);
+      const qX = cen + 5;
+      const qW = Math.max(18, W - pad - qX);
+      const uid = "chr" + String(chrom).replace(/[^a-zA-Z0-9]/g, "");
+      // Deterministic cytogenetic G-banding pattern across p-arm and q-arm
+      const pBands = [
+        [0.14, 0.14, "#cfd4dc"], [0.38, 0.18, "#94a3b8"], [0.68, 0.15, "#cbd5e1"]
+      ].map(([f, w, c]) => `<rect x="${(pad + pW * f).toFixed(1)}" y="11" width="${Math.max(4, pW * w).toFixed(1)}" height="12" fill="${c}" opacity="0.72" />`).join("");
+      const qBands = [
+        [0.08, 0.09, "#94a3b8"], [0.23, 0.12, "#cbd5e1"], [0.42, 0.11, "#64748b"],
+        [0.59, 0.09, "#cbd5e1"], [0.74, 0.10, "#94a3b8"], [0.89, 0.06, "#cbd5e1"]
+      ].map(([f, w, c]) => `<rect x="${(qX + qW * f).toFixed(1)}" y="11" width="${Math.max(5, qW * w).toFixed(1)}" height="12" fill="${c}" opacity="0.65" />`).join("");
 
       return `
-        <svg viewBox="0 0 320 22" width="100%" height="22" style="display:block;" role="img" aria-label="染色体定位示意">
-          <!-- p-arm & q-arm rounded ideogram -->
-          <rect x="1" y="6" width="${Math.max(10, cen - 4)}" height="10" rx="5" fill="#ecebe6" stroke="#d4d4d8" stroke-width="1"/>
-          <rect x="${cen + 3}" y="6" width="${Math.max(10, 316 - cen)}" height="10" rx="5" fill="#ecebe6" stroke="#d4d4d8" stroke-width="1"/>
-          <!-- subtle cytogenetic bands -->
-          <rect x="${(cen * 0.25).toFixed(1)}" y="7" width="10" height="8" rx="1" fill="#e4e4e7" />
-          <rect x="${(cen * 0.62).toFixed(1)}" y="7" width="12" height="8" rx="1" fill="#dcdcd6" />
-          <rect x="${(cen + (316 - cen) * 0.22).toFixed(1)}" y="7" width="16" height="8" rx="1" fill="#dcdcd6" />
-          <rect x="${(cen + (316 - cen) * 0.56).toFixed(1)}" y="7" width="18" height="8" rx="1" fill="#e4e4e7" />
-          <rect x="${(cen + (316 - cen) * 0.80).toFixed(1)}" y="7" width="12" height="8" rx="1" fill="#dcdcd6" />
-          <!-- centromere pinch -->
-          <circle cx="${cen.toFixed(1)}" cy="11" r="3" fill="#a1a1aa" />
-          <!-- CNV locus highlight -->
-          <rect x="${x1.toFixed(1)}" y="3" width="${(x2 - x1).toFixed(1)}" height="16" rx="3" fill="${pinColor}" fill-opacity="0.22" stroke="${pinColor}" stroke-width="1.6" />
+        <svg viewBox="0 0 ${W} ${H}" width="100%" height="34" style="display:block;" role="img" aria-label="染色体定位示意">
+          <defs>
+            <linearGradient id="chrSheen-${uid}" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.75" />
+              <stop offset="48%" stop-color="#ffffff" stop-opacity="0.08" />
+              <stop offset="100%" stop-color="#0f172a" stop-opacity="0.09" />
+            </linearGradient>
+            <clipPath id="clipP-${uid}">
+              <rect x="${pad}" y="11" width="${pW.toFixed(1)}" height="12" rx="6" />
+            </clipPath>
+            <clipPath id="clipQ-${uid}">
+              <rect x="${qX.toFixed(1)}" y="11" width="${qW.toFixed(1)}" height="12" rx="6" />
+            </clipPath>
+          </defs>
+          <!-- p-arm & q-arm base chromatids with Giemsa G-banding -->
+          <g clip-path="url(#clipP-${uid})">
+            <rect x="${pad}" y="11" width="${pW.toFixed(1)}" height="12" fill="#eef0f3" />
+            ${pBands}
+            <rect x="${pad}" y="11" width="${pW.toFixed(1)}" height="12" fill="url(#chrSheen-${uid})" />
+          </g>
+          <rect x="${pad}" y="11" width="${pW.toFixed(1)}" height="12" rx="6" fill="none" stroke="#94a3b8" stroke-width="1" />
+
+          <g clip-path="url(#clipQ-${uid})">
+            <rect x="${qX.toFixed(1)}" y="11" width="${qW.toFixed(1)}" height="12" fill="#eef0f3" />
+            ${qBands}
+            <rect x="${qX.toFixed(1)}" y="11" width="${qW.toFixed(1)}" height="12" fill="url(#chrSheen-${uid})" />
+          </g>
+          <rect x="${qX.toFixed(1)}" y="11" width="${qW.toFixed(1)}" height="12" rx="6" fill="none" stroke="#94a3b8" stroke-width="1" />
+
+          <!-- Pinched hourglass centromere -->
+          <polygon points="${(cen - 5).toFixed(1)},12 ${(cen + 5).toFixed(1)},12 ${(cen + 2).toFixed(1)},17 ${(cen + 5).toFixed(1)},22 ${(cen - 5).toFixed(1)},22 ${(cen - 2).toFixed(1)},17" fill="#64748b" opacity="0.55" />
+          <circle cx="${cen.toFixed(1)}" cy="17" r="2.2" fill="#475569" />
+
+          <!-- p / q arm micro-labels -->
+          <text x="${(pad + 6).toFixed(1)}" y="8.5" font-size="8.5" font-weight="600" fill="#a1a1aa">p</text>
+          <text x="${(W - pad - 10).toFixed(1)}" y="8.5" font-size="8.5" font-weight="600" fill="#a1a1aa">q</text>
+
+          <!-- Laser-precision CNV locus beacon -->
+          <rect x="${(x1 - 2).toFixed(1)}" y="7" width="${(x2 - x1 + 4).toFixed(1)}" height="20" rx="4.5" fill="${pinGlow}" />
+          <rect x="${x1.toFixed(1)}" y="9" width="${(x2 - x1).toFixed(1)}" height="16" rx="3" fill="${pinColor}" fill-opacity="0.24" stroke="${pinColor}" stroke-width="1.8" />
+          <line x1="${mid.toFixed(1)}" y1="2.5" x2="${mid.toFixed(1)}" y2="8.5" stroke="${pinColor}" stroke-width="1.5" stroke-linecap="round" />
+          <circle cx="${mid.toFixed(1)}" cy="2.8" r="2.2" fill="${pinColor}" />
+          <line x1="${mid.toFixed(1)}" y1="25.5" x2="${mid.toFixed(1)}" y2="31.5" stroke="${pinColor}" stroke-width="1.5" stroke-linecap="round" />
         </svg>
       `;
     }
@@ -1369,63 +1413,77 @@
     function renderRadarSvg(axes, tierLevel, cnvType) {
       const isCompact = window.innerWidth <= 560;
       const W = isCompact ? 360 : 580;
-      const H = isCompact ? 300 : 360;
+      const H = isCompact ? 304 : 364;
       const cx = W / 2, cy = H / 2;
-      const R = isCompact ? 76 : 104;
+      const R = isCompact ? 78 : 108;
       const levels = 5;
       const n = axes.length || 6;
       const angle = i => (-Math.PI / 2) + (i * 2 * Math.PI / n);
       const pt = (i, r) => [cx + r * Math.cos(angle(i)), cy + r * Math.sin(angle(i))];
 
       const strokeCol = tierLevel === "high" ? "#e11d48" : (tierLevel === "elevated" ? "#d97706" : "#0d9488");
-      const gradStart = tierLevel === "high" ? "rgba(225,29,72,0.22)" : (tierLevel === "elevated" ? "rgba(217,119,6,0.20)" : "rgba(13,148,136,0.20)");
-      const gradEnd = tierLevel === "high" ? "rgba(225,29,72,0.03)" : (tierLevel === "elevated" ? "rgba(217,119,6,0.03)" : "rgba(13,148,136,0.03)");
+      const glowCol = tierLevel === "high" ? "rgba(225,29,72,0.22)" : (tierLevel === "elevated" ? "rgba(217,119,6,0.22)" : "rgba(13,148,136,0.22)");
+      const gradStart = tierLevel === "high" ? "rgba(225,29,72,0.30)" : (tierLevel === "elevated" ? "rgba(217,119,6,0.26)" : "rgba(13,148,136,0.26)");
+      const gradMid = tierLevel === "high" ? "rgba(225,29,72,0.11)" : (tierLevel === "elevated" ? "rgba(217,119,6,0.10)" : "rgba(13,148,136,0.10)");
+      const gradEnd = tierLevel === "high" ? "rgba(225,29,72,0.02)" : (tierLevel === "elevated" ? "rgba(217,119,6,0.02)" : "rgba(13,148,136,0.02)");
 
-      // Circular polar rings (Apple Health / Oura aesthetic)
-      let ringsHtml = "";
-      for (let lv = 1; lv <= levels; lv++) {
+      // Ambient polar backdrop + concentric precision rings
+      let ringsHtml = `<circle cx="${cx}" cy="${cy}" r="${(R + 10).toFixed(1)}" fill="url(#ambientPolar)" />`;
+      for (let lv = levels; lv >= 1; lv--) {
         const r = (R * lv) / levels;
         const isOuter = lv === levels;
-        ringsHtml += `<circle cx="${cx}" cy="${cy}" r="${r.toFixed(1)}" fill="${isOuter ? "#faf9f6" : "none"}" stroke="${isOuter ? "#d4d4d8" : "#ecebe6"}" stroke-width="${isOuter ? 1.2 : 1}" ${lv % 2 === 1 && !isOuter ? 'stroke-dasharray="3 3"' : ''} />`;
+        const fill = isOuter ? "#faf9f5" : (lv % 2 === 0 ? "rgba(24,24,27,0.015)" : "none");
+        ringsHtml += `<circle cx="${cx}" cy="${cy}" r="${r.toFixed(1)}" fill="${fill}" stroke="${isOuter ? "#cbd5e1" : "#e5e7eb"}" stroke-width="${isOuter ? 1.35 : 0.95}" ${!isOuter && lv % 2 === 1 ? 'stroke-dasharray="2.5 3.5"' : ''} />`;
       }
-      // Subtle 36 compass micro-ticks on outer ring
+      // Precision 72-tick vernier compass dial on outer ring
       let ticksHtml = "";
-      for (let t = 0; t < 36; t++) {
-        const a = (t * 2 * Math.PI) / 36;
-        const major = t % 6 === 0;
-        const r1 = R + 2, r2 = R + (major ? 6 : 3.5);
-        ticksHtml += `<line x1="${(cx + r1 * Math.cos(a)).toFixed(1)}" y1="${(cy + r1 * Math.sin(a)).toFixed(1)}" x2="${(cx + r2 * Math.cos(a)).toFixed(1)}" y2="${(cy + r2 * Math.sin(a)).toFixed(1)}" stroke="${major ? "#a1a1aa" : "#d4d4d8"}" stroke-width="${major ? 1.3 : 0.9}" />`;
+      for (let t = 0; t < 72; t++) {
+        const a = (t * 2 * Math.PI) / 72;
+        const isAxis = t % 12 === 0;
+        const isMid = t % 6 === 0;
+        const r1 = R + 2, r2 = R + (isAxis ? 8 : (isMid ? 5.5 : 3.2));
+        ticksHtml += `<line x1="${(cx + r1 * Math.cos(a)).toFixed(1)}" y1="${(cy + r1 * Math.sin(a)).toFixed(1)}" x2="${(cx + r2 * Math.cos(a)).toFixed(1)}" y2="${(cy + r2 * Math.sin(a)).toFixed(1)}" stroke="${isAxis ? "#64748b" : (isMid ? "#94a3b8" : "#d4d4d8")}" stroke-width="${isAxis ? 1.4 : 0.85}" />`;
       }
-
-      let spokesHtml = "";
+      // Center crosshair + concentric level numerals
+      let spokesHtml = `<circle cx="${cx}" cy="${cy}" r="2.2" fill="#94a3b8" />`;
       for (let i = 0; i < n; i++) {
         const [x, y] = pt(i, R);
-        spokesHtml += `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#e4e4e7" stroke-width="1" />`;
+        spokesHtml += `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#e2e8f0" stroke-width="1" />`;
+      }
+      for (let lv = 2; lv <= 5; lv++) {
+        const ry = cy - (R * lv) / levels;
+        spokesHtml += `<text x="${(cx + 4).toFixed(1)}" y="${(ry + 3).toFixed(1)}" font-size="8" fill="#a1a1aa" font-family="ui-monospace, monospace">${lv}</text>`;
       }
 
       const dataCoords = axes.map((ax, i) => {
-        const norm = Math.max(0.55, Math.min(levels, ax.level));
+        const norm = Math.max(0.65, Math.min(levels, ax.level));
         return pt(i, (R * norm) / levels);
       });
       const polyPts = dataCoords.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
 
-      const dotColor = lv => lv >= 5 ? "#e11d48" : (lv >= 3 ? "#d97706" : "#0d9488");
+      const dotColor = (ax) => {
+        if (ax.state === "not_assessed" || ax.state === "insufficient") return "#71717a";
+        return ax.level >= 5 ? "#e11d48" : (ax.level >= 3 ? "#d97706" : "#0d9488");
+      };
       const dotsHtml = dataCoords.map(([x, y], i) => {
-        const c = dotColor(axes[i].level);
-        return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isCompact ? 4.5 : 5}" fill="#ffffff" stroke="${c}" stroke-width="2.5" />`;
+        const c = dotColor(axes[i]);
+        return `
+          <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isCompact ? 8 : 9}" fill="${c}" fill-opacity="0.16" />
+          <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isCompact ? 4.3 : 4.8}" fill="#ffffff" stroke="${c}" stroke-width="2.5" />
+        `;
       }).join("");
 
       const shortExp = getAxisShortExplain(cnvType);
       const labelsHtml = axes.map((ax, i) => {
-        const [lx, ly] = pt(i, R + (isCompact ? 15 : 20));
+        const [lx, ly] = pt(i, R + (isCompact ? 15 : 22));
         const isTop = i === 0;
         const isBottom = i === 3;
         const anchor = (isTop || isBottom) ? "middle" : (lx > cx ? "start" : "end");
-        const dx = isTop || isBottom ? 0 : (lx > cx ? (isCompact ? 5 : 8) : (isCompact ? -5 : -8));
+        const dx = isTop || isBottom ? 0 : (lx > cx ? (isCompact ? 6 : 8) : (isCompact ? -6 : -8));
         const baseY = isCompact
-          ? (isTop ? (ly - 22) : (isBottom ? (ly + 14) : (ly - 5)))
-          : (isTop ? (ly - 34) : (isBottom ? (ly + 14) : (ly - 12)));
-        const valCol = dotColor(ax.level);
+          ? (isTop ? (ly - 22) : (isBottom ? (ly + 15) : (ly - 5)))
+          : (isTop ? (ly - 34) : (isBottom ? (ly + 15) : (ly - 12)));
+        const valCol = dotColor(ax);
         const expLine = shortExp[ax.key] || "";
         if (isCompact) {
           return `
@@ -1447,14 +1505,20 @@
       return `
         <svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px; height:auto; display:block;" role="img" aria-label="6维评估雷达图">
           <defs>
-            <radialGradient id="polarGrad" cx="50%" cy="50%" r="55%">
+            <radialGradient id="ambientPolar" cx="50%" cy="50%" r="50%">
+              <stop offset="68%" stop-color="${strokeCol}" stop-opacity="0.0" />
+              <stop offset="100%" stop-color="${strokeCol}" stop-opacity="0.06" />
+            </radialGradient>
+            <radialGradient id="polarGrad" cx="50%" cy="50%" r="58%">
               <stop offset="0%" stop-color="${gradEnd}" />
+              <stop offset="55%" stop-color="${gradMid}" />
               <stop offset="100%" stop-color="${gradStart}" />
             </radialGradient>
           </defs>
           ${ringsHtml}
           ${ticksHtml}
           ${spokesHtml}
+          <polygon points="${polyPts}" fill="none" stroke="${glowCol}" stroke-width="6.5" stroke-linejoin="round" />
           <polygon points="${polyPts}" fill="url(#polarGrad)" stroke="${strokeCol}" stroke-width="2.2" stroke-linejoin="round" />
           ${dotsHtml}
           ${labelsHtml}
@@ -1533,7 +1597,7 @@
       if (d.regions.length > 0) {
         regCard.style.display = "block";
         document.getElementById("regionsTable").innerHTML = `
-          <table>
+          <table class="gene-table-desktop">
             <thead><tr><th>综合征区域</th><th>覆盖比例</th><th>HI (缺失)</th><th>TS (重复)</th></tr></thead>
             <tbody>${d.regions.map(r => `
               <tr>
@@ -1544,6 +1608,18 @@
               </tr>`).join("")}
             </tbody>
           </table>
+          <div class="gene-cards-mobile">${d.regions.map(r => `
+            <div class="gene-mcard">
+              <div class="gene-mcard-top">
+                <a href="${esc(r.url)}" target="_blank" rel="noopener" style="font-weight:650; font-size:13px; line-height:1.4;">${esc(r.region_name)} ↗</a>
+              </div>
+              <div class="gene-mcard-row">
+                ${r.complete_inclusion ? '<span class="status-pill pill-high">完整包含</span>' : `<span class="tag">覆盖 ${r.pct_of_region}%</span>`}
+                <span class="tag ${r.hi_score === "3" ? "tag-hi3" : ""}">HI: ${esc(r.hi_label)}</span>
+                <span class="tag ${r.ts_score === "3" ? "tag-hi3" : ""}">TS: ${esc(r.ts_label)}</span>
+              </div>
+            </div>`).join("")}
+          </div>
         `;
       } else {
         regCard.style.display = "none";
@@ -1553,7 +1629,7 @@
       if (benignRegs.length > 0) {
         benignCard.style.display = "block";
         document.getElementById("benignRegionsTable").innerHTML = `
-          <table>
+          <table class="gene-table-desktop">
             <thead><tr><th>良性人群多态区</th><th>覆盖比例</th><th>HI (缺失)</th><th>TS (重复)</th></tr></thead>
             <tbody>${benignRegs.map(r => `
               <tr>
@@ -1564,6 +1640,18 @@
               </tr>`).join("")}
             </tbody>
           </table>
+          <div class="gene-cards-mobile">${benignRegs.map(r => `
+            <div class="gene-mcard">
+              <div class="gene-mcard-top">
+                <a href="${esc(r.url)}" target="_blank" rel="noopener" style="font-weight:650; font-size:13px; line-height:1.4; word-break:break-word;">${esc(r.region_name)} ↗</a>
+              </div>
+              <div class="gene-mcard-row">
+                ${r.complete_inclusion ? '<span class="status-pill pill-low">完整包含</span>' : `<span class="tag">覆盖 ${r.pct_of_region}%</span>`}
+                <span class="tag">HI: ${esc(r.hi_label)}</span>
+                <span class="tag">TS: ${esc(r.ts_label)}</span>
+              </div>
+            </div>`).join("")}
+          </div>
         `;
       } else {
         benignCard.style.display = "none";
@@ -1672,7 +1760,7 @@
         manual: '<span class="status-pill pill-elevated">需人工补齐</span>'
       };
       document.getElementById("acmgTable").innerHTML = `
-        <table>
+        <table class="gene-table-desktop">
           <thead><tr><th>条款</th><th>规则</th><th>状态</th><th>分值</th><th>触发说明</th></tr></thead>
           <tbody>${d.acmg_rules.map(r => {
             const ptStr = r.points == null ? "待人工" : ((r.points >= 0 ? "+" : "") + r.points.toFixed(2));
@@ -1687,6 +1775,21 @@
           }).join("")}
           </tbody>
         </table>
+        <div class="gene-cards-mobile">${d.acmg_rules.map(r => {
+          const ptStr = r.points == null ? "待人工" : ((r.points >= 0 ? "+" : "") + r.points.toFixed(2));
+          return `<div class="gene-mcard">
+            <div class="gene-mcard-top">
+              <div class="gene-mcard-left">
+                <span class="mono" style="font-weight:700; font-size:13px;">${esc(r.code)}</span>
+                ${statusBadge[r.status] || esc(r.status)}
+              </div>
+              <span class="mono" style="font-weight:700; font-size:13px;">${ptStr}</span>
+            </div>
+            <div style="font-weight:600; font-size:12.5px; color:var(--ink); margin-bottom:4px;">${esc(r.name)}</div>
+            <div style="font-size:12px; color:var(--muted); line-height:1.5;">${esc(r.detail)}</div>
+          </div>`;
+        }).join("")}
+        </div>
       `;
 
       // 8. Drawer 2: gnomAD-SV
@@ -1705,14 +1808,28 @@
             <td class="mono" style="font-weight:650;">${v.af_pct != null ? v.af_pct + "%" : "-"}</td>
             <td class="tnum">${v.ac != null ? v.ac : "-"} / ${v.an != null ? v.an : "-"}</td>
           </tr>`).join("");
+        const mcards = (gn.variants || []).map(v => `
+          <div class="gene-mcard">
+            <div class="gene-mcard-top">
+              <a class="mono" href="${esc(v.url)}" target="_blank" rel="noopener" style="font-size:12px; font-weight:650; word-break:break-all;">${esc(v.variant_id)} ↗</a>
+              <span class="mono" style="font-weight:700; font-size:12.5px;">AF ${v.af_pct != null ? v.af_pct + "%" : "-"}</span>
+            </div>
+            <div class="gene-mcard-row">
+              <span class="tag">${esc(v.type)}</span>
+              <span class="tag">${v.length_kb} kb</span>
+              <span class="tag">互重叠 ${v.reciprocal_overlap_pct}%</span>
+              ${v.reciprocal_overlap_pct >= 50 ? '<span class="status-pill pill-low">高重叠</span>' : ''}
+              <span class="tag">AC/AN ${v.ac ?? "-"}/${v.an ?? "-"}</span>
+            </div>
+          </div>`).join("");
         document.getElementById("gnomadBox").innerHTML = `
           <div style="font-size:12.5px; color:var(--muted); margin-bottom:10px;">
             来源：<a href="${esc(gnomadUrl)}" target="_blank" rel="noopener">${esc(gn.dataset_label || gn.dataset)}</a>（区间共检索 ${gn.total_region_svs ?? 0} 条结构变异，同向 ${gn.same_dir_count ?? 0} 条）。
           </div>
-          ${rows ? `<div class="table-wrap"><table>
+          ${rows ? `<div class="table-wrap"><table class="gene-table-desktop">
             <thead><tr><th>变异 ID</th><th>类型</th><th>长度</th><th>互重叠度</th><th>人群频率 AF</th><th>携带数 AC/AN</th></tr></thead>
             <tbody>${rows}</tbody>
-          </table></div>` : `<p style="font-size:13px; color:var(--muted); margin:0;">未检出同方向结构变异。</p>`}
+          </table></div><div class="gene-cards-mobile">${mcards}</div>` : `<p style="font-size:13px; color:var(--muted); margin:0;">未检出同方向结构变异。</p>`}
         `;
       } else {
         document.getElementById("sumGnomad").textContent = "暂未查到 / 可点外链查看";
